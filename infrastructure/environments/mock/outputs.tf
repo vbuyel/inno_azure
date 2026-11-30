@@ -42,3 +42,28 @@ output "lifecycle_rules" {
   description = "Mock lifecycle policy rules"
   value       = terraform_data.lifecycle_policy.output.rules
 }
+
+output "managed_identity" {
+  description = "Mock User-Assigned Managed Identity (authorized)"
+  value       = terraform_data.managed_identity.output
+}
+
+output "unauthorized_identity" {
+  description = "Mock User-Assigned Managed Identity (without RBAC permissions)"
+  value       = terraform_data.unauthorized_identity.output
+}
+
+output "key_vault" {
+  description = "Mock Key Vault"
+  value       = terraform_data.key_vault.output
+}
+
+output "key_vault_rbac" {
+  description = "Mock Key Vault RBAC assignments"
+  value       = { for k, v in terraform_data.key_vault_rbac : k => v.output }
+}
+
+output "key_vault_secret_names" {
+  description = "Mock Key Vault secret names"
+  value       = keys(terraform_data.key_vault_secrets)
+}

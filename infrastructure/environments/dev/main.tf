@@ -1,3 +1,5 @@
+data "azurerm_client_config" "current" {}
+
 module "rg" {
   source   = "../../modules/resource-group"
   name     = "rg-inno-dev"
@@ -7,6 +9,13 @@ module "rg" {
 module "identity" {
   source              = "../../modules/identity"
   name                = "id-inno-dev"
+  resource_group_name = module.rg.name
+  location            = module.rg.location
+}
+
+module "unauthorized_identity" {
+  source              = "../../modules/identity"
+  name                = "id-inno-dev-unauth"
   resource_group_name = module.rg.name
   location            = module.rg.location
 }
@@ -24,6 +33,29 @@ module "storage" {
       principal_id         = module.identity.principal_id
       role_definition_name = "Storage Blob Data Contributor"
     }
+  }
+}
+
+module "key_vault" {
+  source              = "../../modules/key-vault"
+  name                = var.key_vault_name
+  resource_group_name = module.rg.name
+  location            = module.rg.location
+  tenant_id           = data.azurerm_client_config.current.tenant_id
+
+  rbac_assignments = {
+    pipeline_secrets_user = {
+      principal_id         = module.identity.principal_id
+      role_definition_name = "Key Vault Secrets User"
+    }
+    terraform_secrets_officer = {
+      principal_id         = data.azurerm_client_config.current.object_id
+      role_definition_name = "Key Vault Secrets Officer"
+    }
+  }
+
+  secrets = {
+    "test-secret" = var.test_secret_value
   }
 }
 

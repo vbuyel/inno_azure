@@ -72,7 +72,11 @@ def azurite_service(tmp_path_factory: pytest.TempPathFactory) -> BlobServiceClie
 
     if proc is not None:
         proc.terminate()
-        proc.wait(timeout=5)
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
 
 
 def test_generate_sample_data(tmp_path: Path) -> None:

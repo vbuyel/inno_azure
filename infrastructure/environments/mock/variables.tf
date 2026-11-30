@@ -16,6 +16,19 @@ variable "storage_account_name" {
   default     = "stinnoazuremock"
 }
 
+variable "key_vault_name" {
+  description = "Mock Key Vault name"
+  type        = string
+  default     = "kv-inno-mock"
+}
+
+variable "test_secret_value" {
+  description = "Mock Key Vault test secret value"
+  type        = string
+  sensitive   = true
+  default     = "inno-azure-mock-secret-value"
+}
+
 variable "is_hns_enabled" {
   description = "Mock Hierarchical Namespace (ADLS Gen2) flag"
   type        = bool

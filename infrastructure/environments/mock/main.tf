@@ -4,12 +4,14 @@ terraform {
 
 locals {
   subscription_id    = "00000000-0000-0000-0000-000000000000"
+  tenant_id          = "00000000-0000-0000-0000-000000000001"
   resource_id        = "/subscriptions/${local.subscription_id}/resourceGroups/${var.name}"
   storage_account_id = "${local.resource_id}/providers/Microsoft.Storage/storageAccounts/${var.storage_account_name}"
+  key_vault_id       = "${local.resource_id}/providers/Microsoft.KeyVault/vaults/${var.key_vault_name}"
 
   mock_identities = {
     pipeline_contributor = {
-      principal_id         = "11111111-1111-1111-1111-111111111111"
+      principal_id         = terraform_data.managed_identity.output.principal_id
       role_definition_name = "Storage Blob Data Contributor"
       scope                = local.storage_account_id
     }
@@ -22,6 +24,14 @@ locals {
       principal_id         = "33333333-3333-3333-3333-333333333333"
       role_definition_name = "Storage Blob Data Owner"
       scope                = local.storage_account_id
+    }
+  }
+
+  mock_kv_rbac = {
+    pipeline_secrets_user = {
+      principal_id         = terraform_data.managed_identity.output.principal_id
+      role_definition_name = "Key Vault Secrets User"
+      scope                = local.key_vault_id
     }
   }
 
@@ -121,5 +131,81 @@ resource "terraform_data" "lifecycle_policy" {
   input = {
     storage_account_id = terraform_data.storage_account.output.id
     rules              = local.mock_lifecycle_rules
+  }
+}
+
+# Эмуляция azurerm_user_assigned_identity (основная identity с правами)
+resource "terraform_data" "managed_identity" {
+  input = {
+    id                  = "${local.resource_id}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-inno-mock"
+    name                = "id-inno-mock"
+    resource_group_name = terraform_data.resource_group.output.name
+    location            = terraform_data.resource_group.output.location
+    principal_id        = "11111111-1111-1111-1111-111111111111"
+    client_id           = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+  }
+
+  triggers_replace = [
+    var.location,
+  ]
+}
+
+# Эмуляция azurerm_user_assigned_identity без RBAC-прав (для воспроизведения 403 Forbidden)
+resource "terraform_data" "unauthorized_identity" {
+  input = {
+    id                  = "${local.resource_id}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-inno-mock-unauth"
+    name                = "id-inno-mock-unauth"
+    resource_group_name = terraform_data.resource_group.output.name
+    location            = terraform_data.resource_group.output.location
+    principal_id        = "99999999-9999-9999-9999-999999999999"
+    client_id           = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+  }
+
+  triggers_replace = [
+    var.location,
+  ]
+}
+
+# Эмуляция azurerm_key_vault (с включённой RBAC-авторизацией)
+resource "terraform_data" "key_vault" {
+  input = {
+    id                         = local.key_vault_id
+    name                       = var.key_vault_name
+    resource_group_name        = terraform_data.resource_group.output.name
+    location                   = terraform_data.resource_group.output.location
+    tenant_id                  = local.tenant_id
+    sku_name                   = "standard"
+    rbac_authorization_enabled = true
+    vault_uri                  = "https://${var.key_vault_name}.vault.azure.net/"
+  }
+
+  triggers_replace = [
+    var.key_vault_name,
+    var.location,
+  ]
+}
+
+# Эмуляция RBAC role assignments на Key Vault
+resource "terraform_data" "key_vault_rbac" {
+  for_each = local.mock_kv_rbac
+
+  input = {
+    principal_id         = each.value.principal_id
+    role_definition_name = each.value.role_definition_name
+    scope                = each.value.scope
+  }
+}
+
+# Эмуляция azurerm_key_vault_secret
+resource "terraform_data" "key_vault_secrets" {
+  for_each = {
+    "test-secret" = var.test_secret_value
+  }
+
+  input = {
+    id           = "${local.key_vault_id}/secrets/${each.key}"
+    name         = each.key
+    key_vault_id = terraform_data.key_vault.output.id
+    value_sha256 = sha256(each.value)
   }
 }

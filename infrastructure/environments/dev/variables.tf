@@ -6,6 +6,18 @@ variable "storage_account_name" {
   type = string
 }
 
+variable "key_vault_name" {
+  description = "Globally unique Key Vault name"
+  type        = string
+}
+
+variable "test_secret_value" {
+  description = "Initial test secret value stored in Key Vault"
+  type        = string
+  sensitive   = true
+  default     = "inno-azure-dev-secret-value"
+}
+
 variable "location" {
   type    = string
   default = "westeurope"
