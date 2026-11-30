@@ -1,26 +1,31 @@
 # inno_azure
 
-Minimal Azure data platform project structure using Terraform and a Medallion architecture (`bronze` / `silver` / `gold`).
+Azure data platform project using Terraform (ADLS Gen2 with Hierarchical Namespace, Medallion containers `raw` / `bronze` / `silver` / `gold`, RBAC, POSIX ACLs, lifecycle policies) and Python SDK tooling tested locally against Azurite.
 
 ```text
 inno_azure/
 ├── AGENTS.md
+├── requirements.txt
 ├── infrastructure/
 │   ├── modules/
 │   │   ├── resource-group/
-│   │   ├── storage/
+│   │   ├── storage/          # ADLS Gen2 (is_hns_enabled=true), containers, RBAC, ACL, lifecycle
 │   │   ├── identity/
 │   │   └── monitoring/
 │   └── environments/
 │       ├── dev/
-│       ├── mock/
+│       ├── mock/             # Local terraform_data mock (no Azure subscription needed)
 │       └── prod/
 ├── scripts/
-│   └── mock-az.sh
+│   └── mock-az.sh            # Local Azure CLI mock
 ├── ingestion/
 │   ├── api/
 │   ├── database/
 │   └── files/
+│       ├── generate_data.py  # Synthetic CSV & Parquet generator
+│       ├── storage_client.py # Azure Storage Python SDK upload/read helpers
+│       ├── access_control.py # Scoped SAS probes & RBAC/ACL policy evaluator
+│       └── pipeline_demo.py  # End-to-end Azurite/Azure demo
 ├── processing/
 │   ├── bronze/
 │   ├── silver/
@@ -28,6 +33,7 @@ inno_azure/
 ├── orchestration/
 ├── warehouse/
 ├── tests/
+│   └── test_storage_azurite.py
 ├── monitoring/
 ├── .github/workflows/
 └── README.md
@@ -42,6 +48,12 @@ terraform plan -var="subscription_id=<SUBSCRIPTION_ID>" -var="storage_account_na
 terraform apply -var="subscription_id=<SUBSCRIPTION_ID>" -var="storage_account_name=<UNIQUE_NAME>"
 ```
 
+Provisioned storage features:
+- `azurerm_storage_account` with `account_kind = "StorageV2"` and `is_hns_enabled = true` (Hierarchical Namespace / ADLS Gen2)
+- `azurerm_storage_data_lake_gen2_filesystem` containers: `raw`, `bronze`, `silver`, `gold` with default POSIX ACLs (`ace` blocks)
+- `azurerm_role_assignment` for RBAC (`Storage Blob Data Contributor`, etc.)
+- `azurerm_storage_management_policy` lifecycle rules (`raw/` cool 30d / archive 90d / delete 365d; `bronze/` cool 60d / archive 180d; `silver/` & `gold/` cool 90d)
+
 ## Mock Mode (Local Testing without Azure Subscription)
 
 When no active Azure subscription or network access to Azure API is available (see [AGENTS.md](AGENTS.md)), use the local mock environment:
@@ -53,7 +65,6 @@ cd infrastructure/environments/mock
 terraform init
 terraform apply -auto-approve
 terraform output
-terraform plan -var="location=northeurope"
 terraform destroy -auto-approve
 ```
 
@@ -64,4 +75,30 @@ terraform destroy -auto-approve
 ./scripts/mock-az.sh group create --name rg-inno-mock-cli --location westeurope
 ./scripts/mock-az.sh group show --name rg-inno-mock-cli
 ./scripts/mock-az.sh group delete --name rg-inno-mock-cli --yes
+```
+
+## Local Python & Azurite Testing
+
+### Setup
+
+```bash
+uv venv .venv
+uv pip install -r requirements.txt --python .venv/bin/python
+npm install -g azurite
+```
+
+### Run Azurite & Pipeline Demo
+
+```bash
+# Terminal 1: start Azurite Blob service
+azurite-blob --silent --location .azurite --blobHost 127.0.0.1 --blobPort 10000
+
+# Terminal 2: generate CSV/Parquet, upload to raw/bronze, and read back via SDK
+.venv/bin/python -m ingestion.files.pipeline_demo
+```
+
+### Run Automated Tests (starts Azurite automatically)
+
+```bash
+.venv/bin/python -m pytest -v tests/test_storage_azurite.py
 ```
