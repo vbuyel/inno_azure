@@ -40,3 +40,21 @@ variable "containers" {
   type        = list(string)
   default     = ["raw", "bronze", "silver", "gold"]
 }
+
+variable "data_factory_name" {
+  description = "Mock Azure Data Factory name"
+  type        = string
+  default     = "adf-inno-mock"
+}
+
+variable "adf_tables" {
+  description = "Default tables for mock ADF ForEach Copy Pipeline"
+  type        = list(string)
+  default     = ["orders", "customers", "products"]
+}
+
+variable "adf_copy_retry_count" {
+  description = "Retry count for mock ADF Copy activity"
+  type        = number
+  default     = 3
+}

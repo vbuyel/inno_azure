@@ -65,3 +65,12 @@ module "monitoring" {
   resource_group_name = module.rg.name
   location            = module.rg.location
 }
+
+module "data_factory" {
+  source               = "../../modules/data-factory"
+  name                 = var.data_factory_name
+  resource_group_name  = module.rg.name
+  location             = module.rg.location
+  managed_identity_id  = module.identity.id
+  storage_dfs_endpoint = module.storage.primary_dfs_endpoint
+}

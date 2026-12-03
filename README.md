@@ -12,6 +12,7 @@ inno_azure/
 │   │   ├── storage/          # ADLS Gen2 (is_hns_enabled=true), containers, RBAC, ACL, lifecycle
 │   │   ├── identity/         # User-Assigned Managed Identity
 │   │   ├── key-vault/        # Azure Key Vault (RBAC-enabled) + secrets
+│   │   ├── data-factory/     # ADF, ADLS Gen2 Linked Service, Datasets, ForEach Copy Pipeline
 │   │   └── monitoring/
 │   └── environments/
 │       ├── dev/
@@ -22,6 +23,14 @@ inno_azure/
 ├── ingestion/
 │   ├── api/
 │   ├── database/
+│   │   ├── sql/                      # Domain-grouped SQL queries
+│   │   │   ├── schema/               # DDL scripts executed in filename order
+│   │   │   ├── source/               # Idempotent seed & CDC upsert statements
+│   │   │   ├── incremental/          # Per-table delta queries (> watermark)
+│   │   │   ├── watermark/            # Watermark read/upsert/list queries
+│   │   │   └── logging/              # Pipeline execution log queries
+│   │   ├── sql_loader.py             # Cached loader & path-safe SQL script resolver
+│   │   └── sql_store.py              # SQLite source tables, etl_watermarks, etl_pipeline_logs
 │   └── files/
 │       ├── generate_data.py          # Synthetic CSV & Parquet generator
 │       ├── storage_client.py         # Azure Storage Python SDK upload/read helpers
@@ -34,8 +43,11 @@ inno_azure/
 │   ├── silver/
 │   └── gold/
 ├── orchestration/
+│   └── adf_pipeline_runner.py        # Mock ADF Copy Pipeline (ForEach, Watermark, Retry, Logging)
 ├── warehouse/
 ├── tests/
+│   ├── test_adf_incremental_pipeline.py
+│   ├── test_sql_queries.py
 │   ├── test_storage_azurite.py
 │   └── test_identity_keyvault.py
 ├── monitoring/
@@ -108,6 +120,9 @@ azurite-blob --silent --location .azurite --blobHost 127.0.0.1 --blobPort 10000
 
 # Or run the Managed Identity + DefaultAzureCredential + Key Vault + 403 demo
 .venv/bin/python -m ingestion.files.adls_keyvault_auth_demo
+
+# Or run the Mock ADF Incremental Load + Watermark + Retry + Logging demo
+.venv/bin/python -m orchestration.adf_pipeline_runner
 ```
 
 ### Run Automated Tests (starts Azurite automatically)
@@ -115,3 +130,7 @@ azurite-blob --silent --location .azurite --blobHost 127.0.0.1 --blobPort 10000
 ```bash
 .venv/bin/python -m pytest -v tests/
 ```
+
+## SQL Queries
+
+All SQL statements live in `ingestion/database/sql/<domain>/*.sql` (grouped into `schema/`, `source/`, `incremental/`, `watermark/`, and `logging/`) and are loaded via `load_sql()` in [sql_loader.py](ingestion/database/sql_loader.py). Schema DDL scripts under `schema/` are executed in sorted filename order.

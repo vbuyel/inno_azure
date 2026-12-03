@@ -37,3 +37,19 @@ output "key_vault_id" {
 output "key_vault_uri" {
   value = module.key_vault.vault_uri
 }
+
+output "data_factory_id" {
+  value = module.data_factory.id
+}
+
+output "data_factory_name" {
+  value = module.data_factory.name
+}
+
+output "adf_linked_service_name" {
+  value = module.data_factory.linked_service_name
+}
+
+output "adf_pipeline_name" {
+  value = module.data_factory.pipeline_name
+}

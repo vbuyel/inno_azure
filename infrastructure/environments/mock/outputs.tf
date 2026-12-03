@@ -67,3 +67,23 @@ output "key_vault_secret_names" {
   description = "Mock Key Vault secret names"
   value       = keys(terraform_data.key_vault_secrets)
 }
+
+output "data_factory" {
+  description = "Mock Azure Data Factory"
+  value       = terraform_data.data_factory.output
+}
+
+output "adf_linked_service_storage" {
+  description = "Mock ADF Linked Service for ADLS Gen2"
+  value       = terraform_data.adf_linked_service_storage.output
+}
+
+output "adf_datasets" {
+  description = "Mock ADF parameterized datasets"
+  value       = { for k, v in terraform_data.adf_datasets : k => v.output }
+}
+
+output "adf_copy_pipeline" {
+  description = "Mock ADF Copy Pipeline with ForEach, parameters, retry, and error handling"
+  value       = terraform_data.adf_copy_pipeline.output
+}

@@ -8,6 +8,7 @@ locals {
   resource_id        = "/subscriptions/${local.subscription_id}/resourceGroups/${var.name}"
   storage_account_id = "${local.resource_id}/providers/Microsoft.Storage/storageAccounts/${var.storage_account_name}"
   key_vault_id       = "${local.resource_id}/providers/Microsoft.KeyVault/vaults/${var.key_vault_name}"
+  data_factory_id    = "${local.resource_id}/providers/Microsoft.DataFactory/factories/${var.data_factory_name}"
 
   mock_identities = {
     pipeline_contributor = {
@@ -207,5 +208,104 @@ resource "terraform_data" "key_vault_secrets" {
     name         = each.key
     key_vault_id = terraform_data.key_vault.output.id
     value_sha256 = sha256(each.value)
+  }
+}
+
+# Эмуляция azurerm_data_factory
+resource "terraform_data" "data_factory" {
+  input = {
+    id                  = local.data_factory_id
+    name                = var.data_factory_name
+    resource_group_name = terraform_data.resource_group.output.name
+    location            = terraform_data.resource_group.output.location
+    identity = {
+      type         = "UserAssigned"
+      identity_ids = [terraform_data.managed_identity.output.id]
+    }
+  }
+
+  triggers_replace = [
+    var.data_factory_name,
+    var.location,
+  ]
+}
+
+# Эмуляция azurerm_data_factory_linked_service_data_lake_storage_gen2
+resource "terraform_data" "adf_linked_service_storage" {
+  input = {
+    id                   = "${local.data_factory_id}/linkedservices/ls_adls_inno"
+    name                 = "ls_adls_inno"
+    data_factory_id      = terraform_data.data_factory.output.id
+    url                  = terraform_data.storage_account.output.primary_dfs_endpoint
+    use_managed_identity = true
+  }
+}
+
+# Эмуляция параметризованных датасетов ADF (source CSV / sink Parquet)
+resource "terraform_data" "adf_datasets" {
+  for_each = {
+    source_raw = {
+      name   = "ds_adls_raw_csv"
+      format = "DelimitedText"
+      parameters = {
+        container   = "raw"
+        folder_path = "incoming"
+        file_name   = "data.csv"
+      }
+    }
+    sink_bronze = {
+      name   = "ds_adls_bronze_parquet"
+      format = "Parquet"
+      parameters = {
+        container   = "bronze"
+        folder_path = "tables"
+        file_name   = "part-000.parquet"
+      }
+    }
+  }
+
+  input = {
+    id                  = "${local.data_factory_id}/datasets/${each.value.name}"
+    name                = each.value.name
+    data_factory_id     = terraform_data.data_factory.output.id
+    linked_service_name = terraform_data.adf_linked_service_storage.output.name
+    format              = each.value.format
+    parameters          = each.value.parameters
+  }
+}
+
+# Эмуляция azurerm_data_factory_pipeline (ForEach + Copy + Retry + Error Handling)
+resource "terraform_data" "adf_copy_pipeline" {
+  input = {
+    id              = "${local.data_factory_id}/pipelines/pl_incremental_copy_to_bronze"
+    name            = "pl_incremental_copy_to_bronze"
+    data_factory_id = terraform_data.data_factory.output.id
+    parameters = {
+      tables           = var.adf_tables
+      source_container = "raw"
+      sink_container   = "bronze"
+      watermark_table  = "etl_watermarks"
+      logging_table    = "etl_pipeline_logs"
+      max_retries      = var.adf_copy_retry_count
+    }
+    activities = {
+      foreach = {
+        name          = "ForEachTables"
+        items         = "@json(pipeline().parameters.tables)"
+        is_sequential = false
+        batch_count   = 4
+        copy_activity = {
+          name                   = "CopyTableToBronze"
+          retry                  = var.adf_copy_retry_count
+          retry_interval_seconds = 30
+          source_dataset         = terraform_data.adf_datasets["source_raw"].output.name
+          sink_dataset           = terraform_data.adf_datasets["sink_bronze"].output.name
+        }
+        error_handling = {
+          on_success = "LogCopySuccess"
+          on_failure = "LogCopyFailure"
+        }
+      }
+    }
   }
 }

@@ -22,3 +22,9 @@ variable "location" {
   type    = string
   default = "westeurope"
 }
+
+variable "data_factory_name" {
+  description = "Globally unique Azure Data Factory name"
+  type        = string
+  default     = "adf-inno-dev"
+}
