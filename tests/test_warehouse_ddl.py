@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+import sqlite3
+
 import pytest
 
 from warehouse.ddl_loader import DDL_ROOT, list_ddl_scripts, load_ddl
+from warehouse.load_test_data import load_test_data
 from warehouse.mock_validator import (
     run_mock_sqlite_validation,
     transpile_synapse_to_sqlite,
@@ -142,3 +146,41 @@ def test_mock_sqlite_transpilation_and_star_schema_execution() -> None:
     assert result["enriched_orders"] == [
         ("ORD-000001", "2026-01-15", "Alice Meyer", "gold", "SKU-0501", 160.0)
     ]
+
+
+def test_load_test_data_populates_all_layers_idempotently(tmp_path: Path) -> None:
+    """Verify Python test data loader populates stg, dwh (with SCD2), and mart idempotently."""
+    db_file = tmp_path / "warehouse_mock.db"
+
+    first = load_test_data(db_path=db_file, num_orders=200, num_customers=40, num_products=20, seed=42)
+    second = load_test_data(db_path=db_file, num_orders=200, num_customers=40, num_products=20, seed=42)
+
+    assert first["mode"] == "mock_sqlite"
+    assert first["row_counts"] == second["row_counts"]
+    assert first["top_customers"] == second["top_customers"]
+
+    counts = first["row_counts"]
+    assert counts["stg.orders"] == 200
+    assert counts["stg.customers"] == 40
+    assert counts["stg.products"] == 20
+    # Every 50th order has negative amount and is quarantined
+    assert first["quarantined_orders"] == 4
+    assert counts["dwh.fact_orders"] == 196
+    assert counts["dwh.dim_product"] == 20
+    assert counts["dwh.dim_date"] == 35
+    # SCD Type 2 creates >40 rows in dim_customer, while mart.customer_360 has 40 current customers
+    assert first["scd2_historical_rows"] > 0
+    assert counts["dwh.dim_customer"] == 40 + first["scd2_historical_rows"]
+    assert counts["mart.customer_360"] == 40
+    assert counts["mart.daily_region_revenue"] > 0
+    assert counts["mart.category_leaderboard"] > 0
+
+    # Verify point-in-time join & Gold mart referential consistency in the SQLite file
+    conn = sqlite3.connect(db_file)
+    try:
+        current_count = conn.execute("SELECT COUNT(*) FROM dwh__vw_dim_customer_current").fetchone()[0]
+        enriched_count = conn.execute("SELECT COUNT(*) FROM mart__vw_orders_enriched").fetchone()[0]
+        assert current_count == 40
+        assert enriched_count == 196
+    finally:
+        conn.close()

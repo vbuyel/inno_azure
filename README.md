@@ -66,6 +66,7 @@ inno_azure/
 │   ├── __init__.py
 │   ├── ddl_loader.py                 # Path-safe ordered loader for Synapse T-SQL DDL
 │   ├── mock_validator.py             # Local mock Synapse DDL policy audit + SQLite transpiler
+│   ├── load_test_data.py             # Synthetic test data loader (Staging -> Star Schema SCD2 -> Gold Marts)
 │   └── sql/
 │       ├── 00_schemas.sql            # stg, dwh, mart schemas
 │       ├── 01_staging_tables.sql     # stg.orders/customers/products (ROUND_ROBIN, HEAP)
@@ -199,9 +200,10 @@ azurite-blob --silent --location .azurite --blobHost 127.0.0.1 --blobPort 10000
 - **Ingestion SQL (`ingestion/database/sql/<domain>/*.sql`):** Grouped into `schema/`, `source/`, `incremental/`, `watermark/`, and `logging/`, loaded via `load_sql()` in [sql_loader.py](ingestion/database/sql_loader.py).
 - **Warehouse DDL (`warehouse/sql/*.sql`):** Azure Synapse Dedicated SQL Pool T-SQL Star Schema (`stg`, `dwh`, `mart`), SCD Type 2 `dwh.dim_customer`, partitioned `HASH(customer_id)` `dwh.fact_orders`, Gold marts aligned with `processing/gold/aggregate_gold.py`, semantic views, and optimizer statistics.
 
-Run local Synapse DDL policy & SQLite mock validation (no Azure Synapse workspace required):
+Run local Synapse DDL policy, test data loader, & SQLite mock validation (no Azure Synapse workspace required):
 
 ```bash
 .venv/bin/python -m warehouse.mock_validator
+.venv/bin/python -m warehouse.load_test_data
 .venv/bin/python -m pytest -v tests/test_warehouse_ddl.py
 ```
