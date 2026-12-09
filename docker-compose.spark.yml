@@ -1,0 +1,111 @@
+services:
+  spark-master:
+    build:
+      context: .
+      dockerfile: docker/spark/Dockerfile
+    image: inno-azure-spark:3.5.5-delta-3.3.3
+    container_name: inno-spark-master
+    hostname: spark-master
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.master.Master
+      - --host
+      - spark-master
+      - --port
+      - "7077"
+      - --webui-port
+      - "8080"
+    environment:
+      SPARK_MASTER: spark://spark-master:7077
+      SPARK_EVENT_LOG_DIR: /opt/spark/spark-events
+      SPARK_WAREHOUSE_DIR: /opt/spark/warehouse
+    ports:
+      - "${SPARK_MASTER_PORT:-7077}:7077"
+      - "${SPARK_MASTER_UI_PORT:-8080}:8080"
+      - "${SPARK_APP_UI_PORT:-4040}:4040"
+    volumes:
+      - .:/workspace
+      - spark-events:/opt/spark/spark-events
+      - spark-warehouse:/opt/spark/warehouse
+    networks:
+      - spark-net
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/json/')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  spark-worker-1:
+    image: inno-azure-spark:3.5.5-delta-3.3.3
+    container_name: inno-spark-worker-1
+    hostname: spark-worker-1
+    depends_on:
+      spark-master:
+        condition: service_healthy
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.worker.Worker
+      - spark://spark-master:7077
+      - --webui-port
+      - "8081"
+      - --cores
+      - "${SPARK_WORKER_CORES:-2}"
+      - --memory
+      - "${SPARK_WORKER_MEMORY:-2g}"
+    environment:
+      SPARK_WORKER_CORES: "${SPARK_WORKER_CORES:-2}"
+      SPARK_WORKER_MEMORY: "${SPARK_WORKER_MEMORY:-2g}"
+      SPARK_EVENT_LOG_DIR: /opt/spark/spark-events
+      SPARK_WAREHOUSE_DIR: /opt/spark/warehouse
+    ports:
+      - "${SPARK_WORKER_UI_PORT:-8081}:8081"
+    volumes:
+      - .:/workspace
+      - spark-events:/opt/spark/spark-events
+      - spark-warehouse:/opt/spark/warehouse
+    networks:
+      - spark-net
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/json/')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  spark-history-server:
+    image: inno-azure-spark:3.5.5-delta-3.3.3
+    container_name: inno-spark-history
+    hostname: spark-history-server
+    depends_on:
+      spark-master:
+        condition: service_healthy
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.history.HistoryServer
+    environment:
+      SPARK_HISTORY_OPTS: "-Dspark.history.fs.logDirectory=file:/opt/spark/spark-events -Dspark.history.ui.port=18080"
+    ports:
+      - "${SPARK_HISTORY_UI_PORT:-18080}:18080"
+    volumes:
+      - spark-events:/opt/spark/spark-events
+      - spark-warehouse:/opt/spark/warehouse
+    networks:
+      - spark-net
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:18080/api/v1/applications')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+networks:
+  spark-net:
+    name: inno-spark-net
+    driver: bridge
+
+volumes:
+  spark-events:
+    name: inno-spark-events
+  spark-warehouse:
+    name: inno-spark-warehouse

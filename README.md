@@ -5,7 +5,12 @@ Azure data platform project using Terraform (ADLS Gen2 with Hierarchical Namespa
 ```text
 inno_azure/
 ├── AGENTS.md
+├── docker-compose.spark.yml          # Local Spark cluster (Master, Worker, History Server, Delta Lake)
 ├── requirements.txt
+├── docker/
+│   └── spark/
+│       ├── Dockerfile                # Apache Spark 3.5.5 + Java 17 + Python 3 + Delta Lake 3.3.3 JARs
+│       └── spark-defaults.conf       # Cluster defaults (Delta extensions, eventLog, History Server)
 ├── infrastructure/
 │   ├── modules/
 │   │   ├── resource-group/
@@ -19,7 +24,8 @@ inno_azure/
 │       ├── mock/             # Local terraform_data mock (no Azure subscription needed)
 │       └── prod/
 ├── scripts/
-│   └── mock-az.sh            # Local Azure CLI mock (RG, token, Key Vault)
+│   ├── mock-az.sh            # Local Azure CLI mock (RG, token, Key Vault)
+│   └── spark-cluster.sh      # Docker Compose Spark cluster CLI (up/down/status/shell/submit/smoke)
 ├── ingestion/
 │   ├── api/
 │   ├── database/
@@ -78,6 +84,7 @@ inno_azure/
 │       └── 07_views_and_stats.sql    # Semantic views + Synapse optimizer statistics
 ├── tests/
 │   ├── test_adf_incremental_pipeline.py
+│   ├── test_spark_docker_env.py      # Docker Compose Spark cluster config & helper tests
 │   ├── test_spark_processing.py      # Automated pytest suite for all 14 PySpark & Delta Lake tasks
 │   ├── test_sql_queries.py
 │   ├── test_warehouse_ddl.py         # Synapse T-SQL DDL policy & local SQLite mock tests
@@ -143,6 +150,36 @@ npm install -g azurite
 ```
 
 > **Note:** Local PySpark 3.5 + Delta Lake 3.x requires Python 3.12 and Java 17 or 21 (auto-detected from Homebrew `openjdk@17` / `openjdk@21` by `resolve_java_home()` in [spark_session.py](processing/spark_session.py)).
+
+### Local Spark Cluster (Docker Compose: Master + Worker + History Server)
+
+To run a full containerized Apache Spark 3.5.5 + Delta Lake 3.3.3 standalone cluster locally (with Spark Master, Worker, and Spark History Server):
+
+```bash
+# Build image (with pre-baked Delta Lake 3.3.3 JARs) and start all services
+./scripts/spark-cluster.sh up
+
+# Run a Delta Lake read/write smoke test against spark://spark-master:7077
+./scripts/spark-cluster.sh smoke
+
+# Open an interactive PySpark shell connected to the cluster
+./scripts/spark-cluster.sh shell
+
+# Submit a Spark job to the cluster
+./scripts/spark-cluster.sh submit processing/pipeline_demo.py
+
+# Check status or stop the cluster
+./scripts/spark-cluster.sh status
+./scripts/spark-cluster.sh down
+```
+
+Cluster Web UIs & endpoints:
+- **Spark Master UI:** `http://localhost:8080` (RPC: `spark://spark-master:7077`)
+- **Spark Worker UI:** `http://localhost:8081`
+- **Spark Application UI:** `http://localhost:4040` (while a job is running)
+- **Spark History Server:** `http://localhost:18080`
+
+`create_spark_session()` in [spark_session.py](processing/spark_session.py) automatically uses `SPARK_MASTER`, `SPARK_EVENT_LOG_DIR`, and `SPARK_WAREHOUSE_DIR` inside the containers while defaulting to `local[*]` for direct host runs.
 
 ### Run Local PySpark & Delta Lake Suite (14 Tasks)
 

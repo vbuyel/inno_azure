@@ -56,6 +56,11 @@ def resolve_java_home() -> str:
 
     candidates.extend(
         [
+            Path("/opt/java/openjdk"),
+            Path("/usr/lib/jvm/java-17-openjdk-arm64"),
+            Path("/usr/lib/jvm/java-17-openjdk-amd64"),
+            Path("/usr/lib/jvm/java-21-openjdk-arm64"),
+            Path("/usr/lib/jvm/java-21-openjdk-amd64"),
             Path("/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"),
             Path("/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"),
             Path("/usr/local/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"),
@@ -105,32 +110,55 @@ def _cached_delta_jars(ivy_dir: Path) -> list[Path]:
     return []
 
 
+def _has_preinstalled_delta_jars() -> bool:
+    """Return True if Spark's own jars directory already includes delta-spark."""
+    spark_home = os.environ.get("SPARK_HOME")
+    if not spark_home:
+        return False
+    jars_dir = Path(spark_home) / "jars"
+    if not jars_dir.is_dir():
+        return False
+    return any("delta-spark" in jar.name for jar in jars_dir.glob("*.jar"))
+
+
 def create_spark_session(
     app_name: str = "inno_azure_local_spark",
-    master: str = "local[*]",
+    master: str | None = None,
     warehouse_dir: Path | None = None,
     event_log_dir: Path | None = None,
     ui_port: int = 4040,
     shuffle_partitions: int = 8,
     extra_configs: dict[str, str] | None = None,
 ) -> SparkSession:
-    """Build or retrieve a local SparkSession configured with Delta Lake and Spark UI."""
+    """Build or retrieve a SparkSession configured with Delta Lake and Spark UI.
+
+    Respects SPARK_MASTER, SPARK_WAREHOUSE_DIR, SPARK_EVENT_LOG_DIR, and
+    SPARK_DRIVER_HOST when running against the local Docker Compose Spark cluster,
+    while defaulting to ``local[*]`` for standalone local execution.
+    """
     resolve_java_home()
 
     os.environ["PYSPARK_PYTHON"] = sys.executable
     os.environ["PYSPARK_DRIVER_PYTHON"] = sys.executable
 
+    resolved_master = master or os.environ.get("SPARK_MASTER") or "local[*]"
+    is_local_master = resolved_master.startswith("local")
+
     ivy_dir = DEFAULT_IVY_DIR
     ivy_dir.mkdir(parents=True, exist_ok=True)
 
-    resolved_warehouse = (warehouse_dir or DEFAULT_WAREHOUSE_DIR).resolve()
+    env_warehouse = os.environ.get("SPARK_WAREHOUSE_DIR")
+    resolved_warehouse = (
+        warehouse_dir or (Path(env_warehouse) if env_warehouse else DEFAULT_WAREHOUSE_DIR)
+    ).resolve()
     resolved_warehouse.mkdir(parents=True, exist_ok=True)
+
+    env_event_log = os.environ.get("SPARK_EVENT_LOG_DIR")
+    resolved_event_log_input = event_log_dir or (Path(env_event_log) if env_event_log else None)
 
     builder = (
         SparkSession.builder.appName(app_name)
-        .master(master)
-        .config("spark.driver.host", "127.0.0.1")
-        .config("spark.driver.bindAddress", "127.0.0.1")
+        .master(resolved_master)
         .config("spark.ui.enabled", "true")
         .config("spark.ui.port", str(ui_port))
         .config("spark.sql.shuffle.partitions", str(shuffle_partitions))
@@ -143,8 +171,15 @@ def create_spark_session(
         .config("spark.jars.ivy", str(ivy_dir))
     )
 
-    if event_log_dir is not None:
-        resolved_event_log = event_log_dir.resolve()
+    if is_local_master:
+        builder = builder.config("spark.driver.host", "127.0.0.1").config(
+            "spark.driver.bindAddress", "127.0.0.1"
+        )
+    elif os.environ.get("SPARK_DRIVER_HOST"):
+        builder = builder.config("spark.driver.host", os.environ["SPARK_DRIVER_HOST"])
+
+    if resolved_event_log_input is not None:
+        resolved_event_log = resolved_event_log_input.resolve()
         resolved_event_log.mkdir(parents=True, exist_ok=True)
         builder = builder.config("spark.eventLog.enabled", "true").config(
             "spark.eventLog.dir", resolved_event_log.as_uri()
@@ -154,14 +189,17 @@ def create_spark_session(
         for key, value in extra_configs.items():
             builder = builder.config(key, value)
 
-    cached_jars = _cached_delta_jars(ivy_dir)
-    if cached_jars:
-        builder = builder.config(
-            "spark.jars", ",".join(str(jar.resolve()) for jar in cached_jars)
-        )
+    if _has_preinstalled_delta_jars():
         spark = builder.getOrCreate()
     else:
-        spark = configure_spark_with_delta_pip(builder).getOrCreate()
+        cached_jars = _cached_delta_jars(ivy_dir)
+        if cached_jars:
+            builder = builder.config(
+                "spark.jars", ",".join(str(jar.resolve()) for jar in cached_jars)
+            )
+            spark = builder.getOrCreate()
+        else:
+            spark = configure_spark_with_delta_pip(builder).getOrCreate()
 
     spark.sparkContext.setLogLevel("WARN")
     return spark
