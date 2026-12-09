@@ -22,9 +22,33 @@ def load_ddl(relative_path: str) -> str:
 
 
 def list_ddl_scripts() -> list[str]:
-    """Return sorted relative filenames of all warehouse DDL scripts."""
+    """Return sorted relative filenames of all top-level warehouse DDL scripts."""
     return sorted(
         path.relative_to(DDL_ROOT).as_posix()
         for path in DDL_ROOT.glob("*.sql")
+        if path.is_file()
+    )
+
+
+def list_etl_scripts() -> list[str]:
+    """Return sorted relative paths of ETL scripts under `warehouse/sql/etl/`."""
+    etl_dir = DDL_ROOT / "etl"
+    if not etl_dir.is_dir():
+        return []
+    return sorted(
+        path.relative_to(DDL_ROOT).as_posix()
+        for path in etl_dir.glob("*.sql")
+        if path.is_file()
+    )
+
+
+def list_analytics_scripts() -> list[str]:
+    """Return sorted relative paths of analytical queries under `warehouse/sql/analytics/`."""
+    analytics_dir = DDL_ROOT / "analytics"
+    if not analytics_dir.is_dir():
+        return []
+    return sorted(
+        path.relative_to(DDL_ROOT).as_posix()
+        for path in analytics_dir.glob("*.sql")
         if path.is_file()
     )

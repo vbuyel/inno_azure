@@ -30,6 +30,10 @@ _CREATE_STATS_RE = re.compile(
     r"CREATE\s+STATISTICS\s+([a-zA-Z_][\w]*)\s+ON\s+([a-zA-Z_][\w]*\.[a-zA-Z_][\w]*)\s*\(([^)]+)\)",
     re.IGNORECASE,
 )
+_CREATE_INDEX_RE = re.compile(
+    r"CREATE\s+NONCLUSTERED\s+INDEX\s+([a-zA-Z_][\w]*)\s+ON\s+([a-zA-Z_][\w]*\.[a-zA-Z_][\w]*)\s*\(([^)]+)\)\s*;",
+    re.IGNORECASE | re.DOTALL,
+)
 
 
 @dataclass
@@ -52,6 +56,7 @@ class DdlAuditReport:
     tables: dict[str, TableAudit] = field(default_factory=dict)
     views: list[str] = field(default_factory=list)
     statistics: list[str] = field(default_factory=list)
+    indexes: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
 
     @property
@@ -88,6 +93,9 @@ def validate_synapse_ddl() -> DdlAuditReport:
 
         for stats_match in _CREATE_STATS_RE.finditer(sql):
             report.statistics.append(f"{stats_match.group(1)}@{stats_match.group(2)}")
+
+        for idx_match in _CREATE_INDEX_RE.finditer(sql):
+            report.indexes.append(f"{idx_match.group(1)}@{idx_match.group(2)}")
 
         for view_match in _CREATE_VIEW_RE.finditer(sql):
             report.views.append(view_match.group(1))
@@ -203,28 +211,44 @@ def _transpile_column_body_to_sqlite(body: str) -> str:
     return ",\n    ".join(lines)
 
 
-def _qualify_for_sqlite(sql: str, schemas: tuple[str, ...] = ("stg", "dwh", "mart")) -> str:
+def qualify_for_sqlite(sql: str, schemas: tuple[str, ...] = ("stg", "dwh", "mart")) -> str:
     """Rewrite `schema.object` identifiers to `schema__object` for single-DB SQLite mock."""
     pattern = r"\b(" + "|".join(schemas) + r")\.([a-zA-Z_][\w]*)\b"
     return re.sub(pattern, r"\1__\2", sql)
 
 
-def transpile_synapse_to_sqlite() -> list[str]:
-    """Transpile all `CREATE TABLE` and `CREATE OR ALTER VIEW` statements to SQLite DDL."""
+def transpile_index_statements() -> list[str]:
+    """Transpile Synapse `CREATE NONCLUSTERED INDEX` statements to SQLite `CREATE INDEX`."""
+    index_statements: list[str] = []
+    for script_name in list_ddl_scripts():
+        sql = _strip_sql_comments(load_ddl(script_name))
+        for idx_match in _CREATE_INDEX_RE.finditer(sql):
+            idx_name = idx_match.group(1)
+            table_name = qualify_for_sqlite(idx_match.group(2))
+            cols = " ".join(idx_match.group(3).split())
+            index_statements.append(f"CREATE INDEX IF NOT EXISTS {idx_name} ON {table_name} ({cols});")
+    return index_statements
+
+
+def transpile_synapse_to_sqlite(include_indexes: bool = True) -> list[str]:
+    """Transpile all `CREATE TABLE`, `CREATE OR ALTER VIEW`, and optional `INDEX` statements."""
     sqlite_statements: list[str] = []
     for script_name in list_ddl_scripts():
         sql = _strip_sql_comments(load_ddl(script_name))
 
         for table_match in _CREATE_TABLE_RE.finditer(sql):
-            table_name = _qualify_for_sqlite(table_match.group(1))
+            table_name = qualify_for_sqlite(table_match.group(1))
             body = _transpile_column_body_to_sqlite(table_match.group(2))
             sqlite_statements.append(f"CREATE TABLE IF NOT EXISTS {table_name} (\n    {body}\n);")
 
         for view_match in _CREATE_VIEW_RE.finditer(sql):
-            view_name = _qualify_for_sqlite(view_match.group(1))
-            select_sql = _qualify_for_sqlite(view_match.group(2).strip())
+            view_name = qualify_for_sqlite(view_match.group(1))
+            select_sql = qualify_for_sqlite(view_match.group(2).strip())
             sqlite_statements.append(f"DROP VIEW IF EXISTS {view_name};")
             sqlite_statements.append(f"CREATE VIEW {view_name} AS\n{select_sql};")
+
+    if include_indexes:
+        sqlite_statements.extend(transpile_index_statements())
 
     return sqlite_statements
 

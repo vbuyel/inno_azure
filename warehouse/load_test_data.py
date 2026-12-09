@@ -53,6 +53,7 @@ def load_test_data(
     num_customers: int = 100,
     num_products: int = 50,
     seed: int = 42,
+    include_indexes: bool = True,
 ) -> dict[str, object]:
     """Initialize mock Synapse DDL in SQLite and load synthetic Staging -> DWH -> Mart data."""
     if num_orders <= 0 or num_customers <= 10 or num_products <= 0:
@@ -68,7 +69,7 @@ def load_test_data(
 
     conn = sqlite3.connect(db_target)
     try:
-        for stmt in transpile_synapse_to_sqlite():
+        for stmt in transpile_synapse_to_sqlite(include_indexes=include_indexes):
             conn.execute(stmt)
 
         # Idempotent reload: clear all tables before inserting deterministic batch

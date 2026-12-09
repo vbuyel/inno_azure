@@ -7,12 +7,24 @@ import sqlite3
 
 import pytest
 
-from warehouse.ddl_loader import DDL_ROOT, list_ddl_scripts, load_ddl
+from warehouse.benchmark import run_optimization_benchmark
+from warehouse.ddl_loader import (
+    DDL_ROOT,
+    list_analytics_scripts,
+    list_ddl_scripts,
+    list_etl_scripts,
+    load_ddl,
+)
 from warehouse.load_test_data import load_test_data
 from warehouse.mock_validator import (
     run_mock_sqlite_validation,
     transpile_synapse_to_sqlite,
     validate_synapse_ddl,
+)
+from warehouse.scd import (
+    apply_scd1_dim_product,
+    apply_scd2_dim_customer,
+    verify_star_schema_integrity,
 )
 
 EXPECTED_DDL_SCRIPTS = [
@@ -24,6 +36,7 @@ EXPECTED_DDL_SCRIPTS = [
     "05_fact_orders.sql",
     "06_gold_marts.sql",
     "07_views_and_stats.sql",
+    "08_indexes.sql",
 ]
 
 
@@ -85,9 +98,12 @@ def test_synapse_ddl_static_policy_audit_passes() -> None:
     assert fact.storage == "CLUSTERED COLUMNSTORE INDEX"
     assert fact.partitioned is True
 
-    # Views and statistics
+    # Views, statistics, and secondary indexes
     assert report.views == ["dwh.vw_dim_customer_current", "mart.vw_orders_enriched"]
     assert len(report.statistics) == 7
+    assert len(report.indexes) == 6
+    assert list_etl_scripts() == ["etl/scd1_dim_product.sql", "etl/scd2_dim_customer.sql"]
+    assert len(list_analytics_scripts()) == 5
 
 
 def test_gold_mart_tables_align_with_pyspark_gold_schemas() -> None:
@@ -182,5 +198,103 @@ def test_load_test_data_populates_all_layers_idempotently(tmp_path: Path) -> Non
         enriched_count = conn.execute("SELECT COUNT(*) FROM mart__vw_orders_enriched").fetchone()[0]
         assert current_count == 40
         assert enriched_count == 196
+        integrity = verify_star_schema_integrity(conn)
+        assert integrity == {
+            "orphan_customer_sk": 0,
+            "orphan_product_sk": 0,
+            "orphan_date_key": 0,
+            "duplicate_current_customers": 0,
+        }
     finally:
         conn.close()
+
+
+def test_scd1_dim_product_overwrites_in_place_and_is_idempotent(tmp_path: Path) -> None:
+    """Verify SCD Type 1 updates attributes in-place preserving product_sk and inserts new products."""
+    db_file = tmp_path / "scd1.db"
+    load_test_data(db_path=db_file, num_orders=100, num_customers=20, num_products=10, seed=42)
+
+    conn = sqlite3.connect(db_file)
+    try:
+        orig_sk = conn.execute(
+            "SELECT product_sk FROM dwh__dim_product WHERE product_id = 1"
+        ).fetchone()[0]
+
+        batch = [
+            {"product_id": 1, "sku": "SKU-0001-UPDATED", "category": "electronics", "unit_price": 321.50, "updated_at": "2026-02-02T00:00:00"},
+            {"product_id": 999, "sku": "SKU-0999", "category": "books", "unit_price": 45.00, "updated_at": "2026-02-02T00:00:00"},
+        ]
+        m1 = apply_scd1_dim_product(conn, batch)
+        assert (m1.inserted, m1.updated, m1.unchanged) == (1, 1, 0)
+
+        # Surrogate key preserved, attributes overwritten, still 1 row for product_id=1
+        rows = conn.execute(
+            "SELECT product_sk, sku, unit_price FROM dwh__dim_product WHERE product_id = 1"
+        ).fetchall()
+        assert rows == [(orig_sk, "SKU-0001-UPDATED", 321.50)]
+
+        # Re-applying identical batch is a no-op
+        m2 = apply_scd1_dim_product(conn, batch)
+        assert (m2.inserted, m2.updated, m2.unchanged) == (0, 0, 2)
+    finally:
+        conn.close()
+
+
+def test_scd2_dim_customer_versions_history_and_is_idempotent(tmp_path: Path) -> None:
+    """Verify SCD Type 2 expires old row, inserts new active version, and ignores unchanged rows."""
+    db_file = tmp_path / "scd2.db"
+    load_test_data(db_path=db_file, num_orders=100, num_customers=20, num_products=10, seed=42)
+
+    conn = sqlite3.connect(db_file)
+    try:
+        batch = [
+            {"customer_id": 1, "full_name": "Customer 001", "tier": "platinum", "city": "Berlin", "country": "DE", "tag_count": 3, "is_vip": 1, "updated_at": "2026-02-05T00:00:00"},
+            {"customer_id": 999, "full_name": "Customer 999", "tier": "silver", "city": "Warsaw", "country": "PL", "tag_count": 1, "is_vip": 0, "updated_at": "2026-02-05T00:00:00"},
+        ]
+        m1 = apply_scd2_dim_customer(conn, batch)
+        assert (m1.inserted_new, m1.expired_and_versioned, m1.unchanged) == (1, 1, 0)
+
+        versions = conn.execute(
+            """
+            SELECT tier, effective_from, effective_to, is_current
+            FROM dwh__dim_customer
+            WHERE customer_id = 1
+            ORDER BY customer_sk ASC
+            """
+        ).fetchall()
+        assert len(versions) == 2
+        assert versions[0][3] == 0
+        assert versions[0][2] == "2026-02-05T00:00:00"
+        assert versions[1] == ("platinum", "2026-02-05T00:00:00", "9999-12-31T23:59:59", 1)
+
+        # Re-applying identical batch is a no-op
+        m2 = apply_scd2_dim_customer(conn, batch)
+        assert (m2.inserted_new, m2.expired_and_versioned, m2.unchanged) == (0, 0, 2)
+        assert verify_star_schema_integrity(conn)["duplicate_current_customers"] == 0
+    finally:
+        conn.close()
+
+
+def test_analytical_queries_execution_plans_and_before_after_optimization(tmp_path: Path) -> None:
+    """Verify all 5 analytical queries match results before/after indexes and adopt indexes in plans."""
+    db_file = tmp_path / "bench.db"
+    results = run_optimization_benchmark(
+        db_path=db_file,
+        num_orders=3000,
+        num_customers=150,
+        num_products=40,
+        iterations=3,
+        seed=42,
+    )
+    assert len(results) == 5
+    for res in results:
+        assert res.results_match is True
+        assert res.row_count > 0
+        assert res.before_plan and res.after_plan
+        assert res.uses_index_after is True, f"{res.query_name} did not use an index: {res.after_plan}"
+
+    # Verify architectural comparison doc exists (Task 10)
+    comparison_doc = Path(__file__).resolve().parent.parent / "warehouse" / "ARCHITECTURE_COMPARISON.md"
+    assert comparison_doc.is_file()
+    content = comparison_doc.read_text(encoding="utf-8")
+    assert "Azure Synapse" in content and "Microsoft Fabric" in content

@@ -70,9 +70,13 @@ inno_azure/
 │   └── adf_pipeline_runner.py        # Mock ADF Copy Pipeline (ForEach, Watermark, Retry, Logging)
 ├── warehouse/
 │   ├── __init__.py
-│   ├── ddl_loader.py                 # Path-safe ordered loader for Synapse T-SQL DDL
+│   ├── ddl_loader.py                 # Path-safe ordered loader for Synapse T-SQL DDL, ETL & analytics
 │   ├── mock_validator.py             # Local mock Synapse DDL policy audit + SQLite transpiler
 │   ├── load_test_data.py             # Synthetic test data loader (Staging -> Star Schema SCD2 -> Gold Marts)
+│   ├── scd.py                        # Star Schema integrity, SCD Type 1 (dim_product), SCD Type 2 (dim_customer)
+│   ├── benchmark.py                  # EXPLAIN QUERY PLAN inspector & Before/After index benchmark
+│   ├── warehouse_demo.py             # Unified local mock CLI demo (Tasks 1-10)
+│   ├── ARCHITECTURE_COMPARISON.md    # Local DWH (SQLite) vs Azure Synapse Dedicated SQL Pool vs Microsoft Fabric
 │   └── sql/
 │       ├── 00_schemas.sql            # stg, dwh, mart schemas
 │       ├── 01_staging_tables.sql     # stg.orders/customers/products (ROUND_ROBIN, HEAP)
@@ -81,7 +85,10 @@ inno_azure/
 │       ├── 04_dim_product.sql        # dwh.dim_product (REPLICATE, CCI)
 │       ├── 05_fact_orders.sql        # dwh.fact_orders (HASH, CCI, monthly RANGE RIGHT PARTITION)
 │       ├── 06_gold_marts.sql         # mart.customer_360, daily_region_revenue, category_leaderboard
-│       └── 07_views_and_stats.sql    # Semantic views + Synapse optimizer statistics
+│       ├── 07_views_and_stats.sql    # Semantic views + Synapse optimizer statistics
+│       ├── 08_indexes.sql            # Secondary / covering indexes (Synapse NONCLUSTERED / SQLite B-Tree)
+│       ├── etl/                      # Synapse T-SQL SCD Type 1 (MERGE) & SCD Type 2 (expire + insert)
+│       └── analytics/                # 5 analytical SQL queries (revenue share, LTV, rolling 3d, SCD2, top-N)
 ├── tests/
 │   ├── test_adf_incremental_pipeline.py
 │   ├── test_spark_docker_env.py      # Docker Compose Spark cluster config & helper tests
@@ -237,10 +244,12 @@ azurite-blob --silent --location .azurite --blobHost 127.0.0.1 --blobPort 10000
 - **Ingestion SQL (`ingestion/database/sql/<domain>/*.sql`):** Grouped into `schema/`, `source/`, `incremental/`, `watermark/`, and `logging/`, loaded via `load_sql()` in [sql_loader.py](ingestion/database/sql_loader.py).
 - **Warehouse DDL (`warehouse/sql/*.sql`):** Azure Synapse Dedicated SQL Pool T-SQL Star Schema (`stg`, `dwh`, `mart`), SCD Type 2 `dwh.dim_customer`, partitioned `HASH(customer_id)` `dwh.fact_orders`, Gold marts aligned with `processing/gold/aggregate_gold.py`, semantic views, and optimizer statistics.
 
-Run local Synapse DDL policy, test data loader, & SQLite mock validation (no Azure Synapse workspace required):
+Run local Synapse DDL policy, test data loader, SCD1/SCD2, execution plans, & before/after index benchmark (no Azure Synapse workspace required):
 
 ```bash
-.venv/bin/python -m warehouse.mock_validator
-.venv/bin/python -m warehouse.load_test_data
+.venv/bin/python -m warehouse.warehouse_demo
+.venv/bin/python -m warehouse.benchmark
 .venv/bin/python -m pytest -v tests/test_warehouse_ddl.py
 ```
+
+Architectural comparison (Local DWH vs Azure Synapse vs Microsoft Fabric): [ARCHITECTURE_COMPARISON.md](warehouse/ARCHITECTURE_COMPARISON.md).
