@@ -39,15 +39,47 @@ inno_azure/
 │       ├── pipeline_demo.py          # End-to-end Azurite/Azure demo
 │       └── adls_keyvault_auth_demo.py # Managed Identity, CLI auth, ADLS R/W, Key Vault & 403 demo
 ├── processing/
+│   ├── __init__.py
+│   ├── spark_session.py              # Local SparkSession factory (Java 17/21 + Delta Lake + Spark UI)
+│   ├── io_formats.py                 # Synthetic CSV, JSON, Parquet generator & typed PySpark readers
+│   ├── transformations.py            # Transformations, complex joins (anti/semi/AS-OF/null-safe), windows
+│   ├── medallion.py                  # End-to-end idempotent Bronze -> Silver -> Gold orchestrator
+│   ├── pipeline_demo.py              # CLI runner for all 14 PySpark & Delta Lake tasks
 │   ├── bronze/
+│   │   ├── __init__.py
+│   │   └── ingest_bronze.py          # Idempotent Delta Bronze ingestion (replaceWhere by _batch_id)
 │   ├── silver/
-│   └── gold/
+│   │   ├── __init__.py
+│   │   └── transform_silver.py       # Deduplication, Delta MERGE (CDC), Schema Evolution
+│   ├── gold/
+│   │   ├── __init__.py
+│   │   └── aggregate_gold.py         # Gold marts (customer_360, daily_region_revenue, category_leaderboard)
+│   └── performance/
+│       ├── __init__.py
+│       ├── spark_ui_inspector.py     # Live Spark UI REST API telemetry & physical plan inspector
+│       ├── data_skew.py              # Skew reproduction + Salting, AQE Skew Join, Broadcast fixes
+│       ├── join_benchmark.py         # BroadcastHashJoin vs SortMergeJoin vs ShuffledHashJoin benchmark
+│       └── small_files.py            # Small files reproduction + Delta OPTIMIZE & VACUUM
 ├── orchestration/
 │   └── adf_pipeline_runner.py        # Mock ADF Copy Pipeline (ForEach, Watermark, Retry, Logging)
 ├── warehouse/
+│   ├── __init__.py
+│   ├── ddl_loader.py                 # Path-safe ordered loader for Synapse T-SQL DDL
+│   ├── mock_validator.py             # Local mock Synapse DDL policy audit + SQLite transpiler
+│   └── sql/
+│       ├── 00_schemas.sql            # stg, dwh, mart schemas
+│       ├── 01_staging_tables.sql     # stg.orders/customers/products (ROUND_ROBIN, HEAP)
+│       ├── 02_dim_date.sql           # dwh.dim_date (REPLICATE, CLUSTERED INDEX)
+│       ├── 03_dim_customer.sql       # dwh.dim_customer SCD Type 2 (REPLICATE, CCI)
+│       ├── 04_dim_product.sql        # dwh.dim_product (REPLICATE, CCI)
+│       ├── 05_fact_orders.sql        # dwh.fact_orders (HASH, CCI, monthly RANGE RIGHT PARTITION)
+│       ├── 06_gold_marts.sql         # mart.customer_360, daily_region_revenue, category_leaderboard
+│       └── 07_views_and_stats.sql    # Semantic views + Synapse optimizer statistics
 ├── tests/
 │   ├── test_adf_incremental_pipeline.py
+│   ├── test_spark_processing.py      # Automated pytest suite for all 14 PySpark & Delta Lake tasks
 │   ├── test_sql_queries.py
+│   ├── test_warehouse_ddl.py         # Synapse T-SQL DDL policy & local SQLite mock tests
 │   ├── test_storage_azurite.py
 │   └── test_identity_keyvault.py
 ├── monitoring/
@@ -104,10 +136,41 @@ terraform destroy -auto-approve
 ### Setup
 
 ```bash
-uv venv .venv
+uv venv .venv --python 3.12
 uv pip install -r requirements.txt --python .venv/bin/python
 npm install -g azurite
 ```
+
+> **Note:** Local PySpark 3.5 + Delta Lake 3.x requires Python 3.12 and Java 17 or 21 (auto-detected from Homebrew `openjdk@17` / `openjdk@21` by `resolve_java_home()` in [spark_session.py](processing/spark_session.py)).
+
+### Run Local PySpark & Delta Lake Suite (14 Tasks)
+
+```bash
+# Run all 14 PySpark & Delta Lake tasks end-to-end
+.venv/bin/python -m processing.pipeline_demo
+
+# Keep Spark UI alive on http://127.0.0.1:4040 for manual inspection
+.venv/bin/python -m processing.pipeline_demo --keep-ui-seconds 60
+
+# Run only the PySpark & Delta Lake automated test suite
+.venv/bin/python -m pytest -v tests/test_spark_processing.py
+```
+
+Implemented PySpark & Delta Lake capabilities in `processing/`:
+1. **Local Spark Environment:** `SparkSession` configured with Delta Lake extensions (`DeltaSparkSessionExtension`, `DeltaCatalog`), Spark UI (`4040`), event logging, and local `.spark_ivy` JAR caching.
+2. **CSV / JSON / Parquet I/O:** Typed `StructType` readers for CSV (`orders`), nested NDJSON with `StructType` + `ArrayType` (`customers`), and Parquet (`products`).
+3. **PySpark Transformations:** String/timestamp normalization, null handling, value tiering, valid/quarantine splitting, JSON flattening, and region/category pivot aggregations.
+4. **Complex Joins:** 3-way enrichment join, `left_anti` (customers without orders), `left_semi` (high-value customers), non-equi temporal AS-OF price history join, and null-safe `eqNullSafe` promo join.
+5. **Window Functions:** `row_number`, `rank`, `dense_rank`, `lag`, `lead`, unbounded running sum, 3-order moving average, `ntile(4)`, `percent_rank`, and category revenue share.
+6. **Bronze / Silver / Gold Medallion:** Multi-layer Delta Lake architecture under `processing/bronze/`, `processing/silver/`, and `processing/gold/`.
+7. **Delta MERGE (CDC):** Upsert, delete, and stale-update protection (`src.updated_at >= tgt.updated_at`) with operation metrics from Delta history.
+8. **Schema Evolution:** Verified schema enforcement failure on incompatible append, `mergeSchema=true` append with `NULL` backfill, and `autoMerge.enabled=true` on Delta `MERGE`.
+9. **Duplicates Scenario:** Demonstrates Delta `MERGE` failure on duplicate source keys and deterministic window `row_number()` deduplication with audit table output.
+10. **Spark UI Inspection:** Live Spark UI REST API (`/api/v1`) telemetry collector capturing jobs, stages, tasks, shuffle read/write bytes, spill, SQL executions, and physical plans.
+11. **Data Skew & Fixes:** Reproduces an 85% hot-key join skew and validates Salting + dimension explosion, AQE Skew Join, and Broadcast Hash Join with identical output checksums.
+12. **Join Performance Benchmark:** Benchmarks `BroadcastHashJoin`, `SortMergeJoin`, and `ShuffledHashJoin` with physical plan verification and exchange counts.
+13. **Small Files Problem:** Generates a fragmented Delta table, compacts via `DeltaTable.optimize().executeCompaction()`, reclaims unreferenced files via `VACUUM`, and compares file counts/read latencies.
+14. **Idempotent Job Re-execution:** Verifies identical repeated runs (`replaceWhere` in Bronze, `MERGE` in Silver, atomic overwrite in Gold) and clean recovery after a simulated mid-pipeline failure.
 
 ### Run Azurite & Pipeline Demo
 
@@ -131,6 +194,14 @@ azurite-blob --silent --location .azurite --blobHost 127.0.0.1 --blobPort 10000
 .venv/bin/python -m pytest -v tests/
 ```
 
-## SQL Queries
+## SQL Queries & Warehouse DDL
 
-All SQL statements live in `ingestion/database/sql/<domain>/*.sql` (grouped into `schema/`, `source/`, `incremental/`, `watermark/`, and `logging/`) and are loaded via `load_sql()` in [sql_loader.py](ingestion/database/sql_loader.py). Schema DDL scripts under `schema/` are executed in sorted filename order.
+- **Ingestion SQL (`ingestion/database/sql/<domain>/*.sql`):** Grouped into `schema/`, `source/`, `incremental/`, `watermark/`, and `logging/`, loaded via `load_sql()` in [sql_loader.py](ingestion/database/sql_loader.py).
+- **Warehouse DDL (`warehouse/sql/*.sql`):** Azure Synapse Dedicated SQL Pool T-SQL Star Schema (`stg`, `dwh`, `mart`), SCD Type 2 `dwh.dim_customer`, partitioned `HASH(customer_id)` `dwh.fact_orders`, Gold marts aligned with `processing/gold/aggregate_gold.py`, semantic views, and optimizer statistics.
+
+Run local Synapse DDL policy & SQLite mock validation (no Azure Synapse workspace required):
+
+```bash
+.venv/bin/python -m warehouse.mock_validator
+.venv/bin/python -m pytest -v tests/test_warehouse_ddl.py
+```

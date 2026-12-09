@@ -27,3 +27,11 @@ __queuestorage__/
 __tablestorage__/
 __azurite_db_*
 data/generated/
+
+# Local Spark & Delta Lake runtime artifacts
+.spark_ivy/
+.spark_warehouse/
+.spark_runtime/
+spark-warehouse/
+derby.log
+.mock_adf_runtime/
