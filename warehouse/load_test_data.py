@@ -11,7 +11,7 @@ deterministic test data across all three warehouse layers:
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 import hashlib
 from pathlib import Path
 import random
@@ -88,7 +88,7 @@ def load_test_data(
             conn.execute(f"DELETE FROM {table}")
 
         rng = random.Random(seed)
-        base_ts = datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+        base_ts = datetime(2026, 1, 1, 0, 0, 0, tzinfo=UTC)
         batch_id = f"batch-mock-{seed}"
         loaded_at = "2026-02-01T00:00:00"
         active_customer_cutoff = max(1, int(num_customers * 0.9))
@@ -235,7 +235,18 @@ def load_test_data(
         dim_customer_rows: list[tuple[object, ...]] = []
         customer_versions: dict[int, list[tuple[int, str, str]]] = {}
         sk = 1
-        for cid, full_name, tier, city, country, tag_count, is_vip, upd_at, _, _ in stg_customers_rows:
+        for (
+            cid,
+            full_name,
+            tier,
+            city,
+            country,
+            tag_count,
+            is_vip,
+            upd_at,
+            _,
+            _,
+        ) in stg_customers_rows:
             cid_int = int(cid)
             tier_str = str(tier)
             is_upgraded = cid_int % 10 == 0 and NEXT_TIER[tier_str] != tier_str
@@ -243,10 +254,20 @@ def load_test_data(
                 # Historical version
                 dim_customer_rows.append(
                     (
-                        sk, cid_int, full_name, tier_str, city, country, tag_count, is_vip,
-                        upd_at, upgrade_ts, 0,
+                        sk,
+                        cid_int,
+                        full_name,
+                        tier_str,
+                        city,
+                        country,
+                        tag_count,
+                        is_vip,
+                        upd_at,
+                        upgrade_ts,
+                        0,
                         _row_hash(full_name, tier_str, city, country, tag_count, is_vip),
-                        upd_at, loaded_at,
+                        upd_at,
+                        loaded_at,
                     )
                 )
                 customer_versions.setdefault(cid_int, []).append((sk, str(upd_at), upgrade_ts))
@@ -258,10 +279,20 @@ def load_test_data(
                 new_tags = int(tag_count) + (1 if new_vip and not is_vip else 0)
                 dim_customer_rows.append(
                     (
-                        sk, cid_int, full_name, new_tier, city, country, new_tags, new_vip,
-                        upgrade_ts, MAX_EFFECTIVE_TO, 1,
+                        sk,
+                        cid_int,
+                        full_name,
+                        new_tier,
+                        city,
+                        country,
+                        new_tags,
+                        new_vip,
+                        upgrade_ts,
+                        MAX_EFFECTIVE_TO,
+                        1,
                         _row_hash(full_name, new_tier, city, country, new_tags, new_vip),
-                        upgrade_ts, loaded_at,
+                        upgrade_ts,
+                        loaded_at,
                     )
                 )
                 customer_versions[cid_int].append((sk, upgrade_ts, MAX_EFFECTIVE_TO))
@@ -269,13 +300,25 @@ def load_test_data(
             else:
                 dim_customer_rows.append(
                     (
-                        sk, cid_int, full_name, tier_str, city, country, tag_count, is_vip,
-                        upd_at, MAX_EFFECTIVE_TO, 1,
+                        sk,
+                        cid_int,
+                        full_name,
+                        tier_str,
+                        city,
+                        country,
+                        tag_count,
+                        is_vip,
+                        upd_at,
+                        MAX_EFFECTIVE_TO,
+                        1,
                         _row_hash(full_name, tier_str, city, country, tag_count, is_vip),
-                        upd_at, loaded_at,
+                        upd_at,
+                        loaded_at,
                     )
                 )
-                customer_versions.setdefault(cid_int, []).append((sk, str(upd_at), MAX_EFFECTIVE_TO))
+                customer_versions.setdefault(cid_int, []).append(
+                    (sk, str(upd_at), MAX_EFFECTIVE_TO)
+                )
                 sk += 1
 
         conn.executemany(
@@ -290,7 +333,9 @@ def load_test_data(
 
         product_sk_map: dict[int, int] = {}
         dim_product_rows: list[tuple[object, ...]] = []
-        for idx, (pid, sku, category, unit_price, upd_at, _, _) in enumerate(stg_products_rows, start=1):
+        for idx, (pid, sku, category, unit_price, upd_at, _, _) in enumerate(
+            stg_products_rows, start=1
+        ):
             product_sk_map[int(pid)] = idx
             dim_product_rows.append((idx, pid, sku, category, unit_price, upd_at, loaded_at))
 
@@ -306,8 +351,19 @@ def load_test_data(
         fact_rows: list[tuple[object, ...]] = []
         quarantined_orders = 0
         for (
-            order_id, customer_id, product_id, amount, discount_pct, currency,
-            status, region, promo_code, order_ts, updated_at, _, _
+            order_id,
+            customer_id,
+            product_id,
+            amount,
+            discount_pct,
+            currency,
+            status,
+            region,
+            promo_code,
+            order_ts,
+            updated_at,
+            _,
+            _,
         ) in stg_orders_rows:
             amount_f = float(amount)
             if amount_f <= 0.0:
@@ -318,7 +374,7 @@ def load_test_data(
             net_amount = round(amount_f * (1.0 - disc), 2)
             norm_status = str(status).strip().lower()
             norm_region = str(region).strip().lower()
-            norm_currency = (str(currency).strip().upper() if currency else "USD")
+            norm_currency = str(currency).strip().upper() if currency else "USD"
             norm_promo = str(promo_code).strip().upper() if promo_code else None
             order_ts_str = str(order_ts)
             date_key = int(order_ts_str[:10].replace("-", ""))
@@ -500,7 +556,9 @@ def load_test_data(
         row_counts: dict[str, int] = {}
         for logical_name in sorted(audit.tables.keys()):
             sqlite_name = logical_name.replace(".", "__")
-            row_counts[logical_name] = conn.execute(f"SELECT COUNT(*) FROM {sqlite_name}").fetchone()[0]
+            row_counts[logical_name] = conn.execute(
+                f"SELECT COUNT(*) FROM {sqlite_name}"
+            ).fetchone()[0]
 
         scd2_historical = conn.execute(
             "SELECT COUNT(*) FROM dwh__dim_customer WHERE is_current = 0"
@@ -530,7 +588,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Load synthetic test data into the local SQLite mock of the Synapse Warehouse."
     )
-    parser.add_argument("--db-path", default=str(DEFAULT_MOCK_DB_PATH), help="SQLite file path (or :memory:)")
+    parser.add_argument(
+        "--db-path", default=str(DEFAULT_MOCK_DB_PATH), help="SQLite file path (or :memory:)"
+    )
     parser.add_argument("--num-orders", type=int, default=500)
     parser.add_argument("--num-customers", type=int, default=100)
     parser.add_argument("--num-products", type=int, default=50)

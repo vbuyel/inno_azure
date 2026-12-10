@@ -6,6 +6,7 @@ Azure data platform project using Terraform (ADLS Gen2 with Hierarchical Namespa
 inno_azure/
 ├── AGENTS.md
 ├── docker-compose.spark.yml          # Local Spark cluster (Master, Worker, History Server, Delta Lake)
+├── pyproject.toml                    # Pytest & Ruff (lint + format) configuration
 ├── requirements.txt
 ├── docker/
 │   └── spark/
@@ -18,14 +19,16 @@ inno_azure/
 │   │   ├── identity/         # User-Assigned Managed Identity
 │   │   ├── key-vault/        # Azure Key Vault (RBAC-enabled) + secrets
 │   │   ├── data-factory/     # ADF, ADLS Gen2 Linked Service, Datasets, ForEach Copy Pipeline
-│   │   └── monitoring/
+│   │   ├── monitoring/       # Log Analytics Workspace + Azure Monitor Action Group
+│   │   └── cost-budget/      # Azure Consumption Budget (50%/80% Actual, 100% Forecasted)
 │   └── environments/
-│       ├── dev/
-│       ├── mock/             # Local terraform_data mock (no Azure subscription needed)
-│       └── prod/
+│       ├── dev/              # Dev configuration + dev.tfvars (LRS, 30d logs, $50/mo budget)
+│       ├── mock/             # Local terraform_data mock + dev/prod tfvars (no Azure subscription needed)
+│       └── prod/             # Prod configuration + prod.tfvars (GRS, 90d logs, $500/mo budget, RBAC-only)
 ├── scripts/
-│   ├── mock-az.sh            # Local Azure CLI mock (RG, token, Key Vault)
-│   └── spark-cluster.sh      # Docker Compose Spark cluster CLI (up/down/status/shell/submit/smoke)
+│   ├── mock-az.sh            # Local Azure CLI mock (RG, token, Key Vault, consumption budget)
+│   ├── spark-cluster.sh      # Docker Compose Spark cluster CLI (up/down/status/shell/submit/smoke)
+│   └── validate-terraform.sh # Automated terraform fmt, validate (dev/prod/mock) & mock plan check
 ├── ingestion/
 │   ├── api/
 │   ├── database/
@@ -67,7 +70,8 @@ inno_azure/
 │       ├── join_benchmark.py         # BroadcastHashJoin vs SortMergeJoin vs ShuffledHashJoin benchmark
 │       └── small_files.py            # Small files reproduction + Delta OPTIMIZE & VACUUM
 ├── orchestration/
-│   └── adf_pipeline_runner.py        # Mock ADF Copy Pipeline (ForEach, Watermark, Retry, Logging)
+│   ├── adf_pipeline_runner.py        # Mock ADF Copy Pipeline (ForEach, Watermark, Retry, Logging, Alerts)
+│   └── recovery_demo.py              # Pipeline failure injection, alerting & idempotent recovery demo
 ├── warehouse/
 │   ├── __init__.py
 │   ├── ddl_loader.py                 # Path-safe ordered loader for Synapse T-SQL DDL, ETL & analytics
@@ -91,6 +95,10 @@ inno_azure/
 │       └── analytics/                # 5 analytical SQL queries (revenue share, LTV, rolling 3d, SCD2, top-N)
 ├── tests/
 │   ├── test_adf_incremental_pipeline.py
+│   ├── test_cost_monitor.py          # Cost Budget evaluation & threshold alert tests
+│   ├── test_data_quality.py          # Automated Data Quality validation tests
+│   ├── test_monitoring_and_alerts.py # Centralized JSON logging & alert channel tests
+│   ├── test_pipeline_recovery.py     # Pipeline failure injection & recovery tests
 │   ├── test_spark_docker_env.py      # Docker Compose Spark cluster config & helper tests
 │   ├── test_spark_processing.py      # Automated pytest suite for all 14 PySpark & Delta Lake tasks
 │   ├── test_sql_queries.py
@@ -98,7 +106,13 @@ inno_azure/
 │   ├── test_storage_azurite.py
 │   └── test_identity_keyvault.py
 ├── monitoring/
+│   ├── logging_config.py             # Centralized structured JSON logging + correlation context
+│   ├── notifications.py              # Error/alert dispatcher (Mock JSONL & Webhook channels)
+│   ├── data_quality.py               # Data Quality validator & orders dataset gate
+│   └── cost_monitor.py               # Cost Budget & consumption evaluator (mock dev/prod)
 ├── .github/workflows/
+│   ├── terraform.yml                 # Terraform fmt, validate (dev/prod/mock) & plan CI
+│   └── python-ci.yml                 # Ruff lint/format + Pytest CI
 └── README.md
 ```
 
@@ -253,3 +267,45 @@ Run local Synapse DDL policy, test data loader, SCD1/SCD2, execution plans, & be
 ```
 
 Architectural comparison (Local DWH vs Azure Synapse vs Microsoft Fabric): [ARCHITECTURE_COMPARISON.md](warehouse/ARCHITECTURE_COMPARISON.md).
+
+## CI/CD, Observability, Data Quality, Cost Budget & Recovery
+
+### Terraform Modularity, Dev/Prod Configs & Validation
+
+- **Modules (`infrastructure/modules/`):** `resource-group`, `identity`, `storage`, `key-vault`, `data-factory`, `monitoring` (Log Analytics + Azure Monitor Action Group), and `cost-budget` (`azurerm_consumption_budget_resource_group`).
+- **Environments:**
+  - `dev` (`dev.tfvars`): `LRS` replication, 30-day log retention, 1 GB/day quota, `\$50/month` budget, `adf_copy_retry_count = 2`, Key Vault soft-delete 7d.
+  - `prod` (`prod.tfvars`): `GRS` replication, 90-day log retention, 10 GB/day quota, `\$500/month` budget, `adf_copy_retry_count = 5`, `shared_access_key_enabled = false`, Key Vault purge protection + 90d soft-delete.
+  - `mock` (`dev.tfvars` / `prod.tfvars`): Local `terraform_data` mirror for offline `plan`/`apply`/`destroy` verification.
+- **Validation & CI:** Run `./scripts/validate-terraform.sh` locally; `.github/workflows/terraform.yml` runs `terraform fmt -check`, `terraform validate` (`dev`/`prod`/`mock`), `terraform plan` on `mock` (`dev` & `prod` profiles), and conditional Azure `plan`.
+
+### Python Tests, Linting & Formatting
+
+```bash
+# Lint & format checks (Ruff, configured in pyproject.toml)
+.venv/bin/ruff check .
+.venv/bin/ruff format --check .
+
+# Run automated Pytest suite (unit, data quality, monitoring, cost, recovery)
+.venv/bin/pytest -v \
+  --ignore=tests/test_spark_docker_env.py \
+  --ignore=tests/test_storage_azurite.py \
+  --ignore=tests/test_spark_processing.py
+```
+
+Automated in `.github/workflows/python-ci.yml`.
+
+### Centralized Logging, Error Notifications, Data Quality & Cost Budget
+
+```bash
+# Check mock Azure consumption against Dev ($50) and Prod ($500) Cost Budgets
+.venv/bin/python -m monitoring.cost_monitor
+./scripts/mock-az.sh consumption budget show -g rg-inno-dev
+
+# Run pipeline failure injection, error notification & clean recovery demo (mock mode)
+.venv/bin/python -m orchestration.recovery_demo
+```
+
+- **Centralized Logging ([logging_config.py](monitoring/logging_config.py)):** Structured JSON logs with `run_id`, `pipeline_name`, and `table_name` correlation written to rotating `logs/platform.jsonl`.
+- **Error Notifications ([notifications.py](monitoring/notifications.py)):** `AlertDispatcher` with severity filtering, `WebhookNotificationChannel`, and local `MockNotificationChannel` (`.mock_monitoring/alerts.jsonl`) wired into `adf_pipeline_runner.py`, `data_quality.py`, and `cost_monitor.py`.
+- **Data Quality ([data_quality.py](monitoring/data_quality.py)):** Schema, row count, not-null, uniqueness, value range, allowed-set, and referential integrity checks (`tests/test_data_quality.py`).

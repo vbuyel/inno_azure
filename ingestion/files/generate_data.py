@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 import random
 
@@ -20,7 +20,7 @@ def generate_orders_dataframe(num_rows: int = 100, seed: int = 42) -> pd.DataFra
         raise ValueError("num_rows must be positive")
 
     rng = random.Random(seed)
-    base_ts = datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    base_ts = datetime(2026, 1, 1, 0, 0, 0, tzinfo=UTC)
 
     records: list[dict[str, object]] = []
     for idx in range(1, num_rows + 1):

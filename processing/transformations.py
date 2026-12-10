@@ -75,11 +75,7 @@ def transform_customers(customers_df: DataFrame) -> DataFrame:
 
 def aggregate_region_category_pivot(enriched_df: DataFrame) -> DataFrame:
     """Compute a pivoted net revenue matrix by region across product categories."""
-    pivoted = (
-        enriched_df.groupBy("region")
-        .pivot("category")
-        .agg(F.round(F.sum("net_amount"), 2))
-    )
+    pivoted = enriched_df.groupBy("region").pivot("category").agg(F.round(F.sum("net_amount"), 2))
     numeric_cols = [c for c in pivoted.columns if c != "region"]
     return pivoted.na.fill(0.0, subset=numeric_cols).orderBy("region")
 
@@ -150,23 +146,20 @@ def join_orders_with_price_history(
     """Non-equi temporal range (AS-OF) join matching each order to active product price window."""
     o = orders_df.alias("o")
     ph = price_history_df.alias("ph")
-    return (
-        o.join(
-            ph,
-            (F.col("o.product_id") == F.col("ph.product_id"))
-            & (F.col("o.order_ts_parsed") >= F.col("ph.effective_from"))
-            & (F.col("o.order_ts_parsed") < F.col("ph.effective_to")),
-            how="inner",
-        )
-        .select(
-            F.col("o.order_id"),
-            F.col("o.product_id"),
-            F.col("o.order_ts_parsed").alias("order_ts"),
-            F.col("o.net_amount"),
-            F.col("ph.historical_price"),
-            F.col("ph.effective_from"),
-            F.col("ph.effective_to"),
-        )
+    return o.join(
+        ph,
+        (F.col("o.product_id") == F.col("ph.product_id"))
+        & (F.col("o.order_ts_parsed") >= F.col("ph.effective_from"))
+        & (F.col("o.order_ts_parsed") < F.col("ph.effective_to")),
+        how="inner",
+    ).select(
+        F.col("o.order_id"),
+        F.col("o.product_id"),
+        F.col("o.order_ts_parsed").alias("order_ts"),
+        F.col("o.net_amount"),
+        F.col("ph.historical_price"),
+        F.col("ph.effective_from"),
+        F.col("ph.effective_to"),
     )
 
 
@@ -177,21 +170,18 @@ def join_with_null_safe_promo(
     """Composite multi-key join using eqNullSafe so NULL promo_code matches default rules."""
     o = orders_df.alias("o")
     r = promo_rules_df.alias("r")
-    return (
-        o.join(
-            r,
-            (F.col("o.region") == F.col("r.region"))
-            & F.col("o.promo_code").eqNullSafe(F.col("r.promo_code")),
-            how="left",
-        )
-        .select(
-            F.col("o.order_id"),
-            F.col("o.region"),
-            F.col("o.promo_code"),
-            F.col("o.net_amount"),
-            F.coalesce(F.col("r.promo_bonus_pct"), F.lit(0.0)).alias("promo_bonus_pct"),
-            F.col("r.rule_label"),
-        )
+    return o.join(
+        r,
+        (F.col("o.region") == F.col("r.region"))
+        & F.col("o.promo_code").eqNullSafe(F.col("r.promo_code")),
+        how="left",
+    ).select(
+        F.col("o.order_id"),
+        F.col("o.region"),
+        F.col("o.promo_code"),
+        F.col("o.net_amount"),
+        F.coalesce(F.col("r.promo_bonus_pct"), F.lit(0.0)).alias("promo_bonus_pct"),
+        F.col("r.rule_label"),
     )
 
 

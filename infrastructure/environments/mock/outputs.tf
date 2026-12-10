@@ -87,3 +87,18 @@ output "adf_copy_pipeline" {
   description = "Mock ADF Copy Pipeline with ForEach, parameters, retry, and error handling"
   value       = terraform_data.adf_copy_pipeline.output
 }
+
+output "log_analytics" {
+  description = "Mock Log Analytics Workspace for centralized logging"
+  value       = terraform_data.log_analytics.output
+}
+
+output "alert_action_group" {
+  description = "Mock Azure Monitor Action Group for error and budget notifications"
+  value       = terraform_data.alert_action_group.output
+}
+
+output "cost_budget" {
+  description = "Mock Azure Consumption Budget configuration"
+  value       = terraform_data.cost_budget.output
+}

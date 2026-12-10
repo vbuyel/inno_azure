@@ -1,7 +1,14 @@
+output "id" {
+  description = "Resource Group ID"
+  value       = azurerm_resource_group.this.id
+}
+
 output "name" {
-  value = azurerm_resource_group.this.name
+  description = "Resource Group name"
+  value       = azurerm_resource_group.this.name
 }
 
 output "location" {
-  value = azurerm_resource_group.this.location
+  description = "Resource Group location"
+  value       = azurerm_resource_group.this.location
 }

@@ -132,7 +132,9 @@ class MockSecretClient:
             )
 
     def set_secret(self, name: str, value: str) -> MockSecret:
-        self._require_role(KEY_VAULT_WRITE_ROLES, "Microsoft.KeyVault/vaults/secrets/setSecret/action")
+        self._require_role(
+            KEY_VAULT_WRITE_ROLES, "Microsoft.KeyVault/vaults/secrets/setSecret/action"
+        )
         data = self._load_state()
         vault = data.setdefault("vaults", {}).setdefault(
             self.vault_name,
@@ -152,7 +154,9 @@ class MockSecretClient:
         return MockSecret(name=name, value=value, id=secret_id)
 
     def get_secret(self, name: str) -> MockSecret:
-        self._require_role(KEY_VAULT_READ_ROLES, "Microsoft.KeyVault/vaults/secrets/getSecret/action")
+        self._require_role(
+            KEY_VAULT_READ_ROLES, "Microsoft.KeyVault/vaults/secrets/getSecret/action"
+        )
         data = self._load_state()
         vault = data.get("vaults", {}).get(self.vault_name, {})
         secret = vault.get("secrets", {}).get(name)

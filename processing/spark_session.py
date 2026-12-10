@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from contextlib import contextmanager
 import os
 from pathlib import Path
 import subprocess
 import sys
-from typing import Iterator
 
 from delta import configure_spark_with_delta_pip
 from pyspark.sql import SparkSession
@@ -90,7 +90,9 @@ def resolve_java_home() -> str:
             bin_dir = str(Path(resolved) / "bin")
             current_path = os.environ.get("PATH", "")
             if bin_dir not in current_path.split(os.pathsep):
-                os.environ["PATH"] = f"{bin_dir}{os.pathsep}{current_path}" if current_path else bin_dir
+                os.environ["PATH"] = (
+                    f"{bin_dir}{os.pathsep}{current_path}" if current_path else bin_dir
+                )
             return resolved
 
     raise RuntimeError(

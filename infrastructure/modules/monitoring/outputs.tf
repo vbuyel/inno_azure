@@ -1,3 +1,19 @@
 output "id" {
-  value = azurerm_log_analytics_workspace.this.id
+  description = "Log Analytics workspace resource ID"
+  value       = azurerm_log_analytics_workspace.this.id
+}
+
+output "name" {
+  description = "Log Analytics workspace name"
+  value       = azurerm_log_analytics_workspace.this.name
+}
+
+output "workspace_id" {
+  description = "Log Analytics workspace customer ID"
+  value       = azurerm_log_analytics_workspace.this.workspace_id
+}
+
+output "action_group_id" {
+  description = "Azure Monitor Action Group resource ID"
+  value       = azurerm_monitor_action_group.alerts.id
 }

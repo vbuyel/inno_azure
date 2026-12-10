@@ -42,9 +42,23 @@ def verify_cli_auth(use_mock: bool = True) -> dict[str, str]:
     account = json.loads(proc.stdout)
 
     token_cmd = (
-        [str(MOCK_AZ_SCRIPT), "account", "get-access-token", "--resource", "https://vault.azure.net"]
+        [
+            str(MOCK_AZ_SCRIPT),
+            "account",
+            "get-access-token",
+            "--resource",
+            "https://vault.azure.net",
+        ]
         if use_mock
-        else ["az", "account", "get-access-token", "--resource", "https://vault.azure.net", "-o", "json"]
+        else [
+            "az",
+            "account",
+            "get-access-token",
+            "--resource",
+            "https://vault.azure.net",
+            "-o",
+            "json",
+        ]
     )
     token_proc = subprocess.run(token_cmd, check=True, capture_output=True, text=True)
     token_info = json.loads(token_proc.stdout)
@@ -62,12 +76,12 @@ def run_demo() -> None:
     print(f"=== {mode_label} Managed Identity, ADLS & Key Vault Demo ===")
 
     # 1. DefaultAzureCredential + Azure CLI auth check
-    credential = build_default_credential(
-        managed_identity_client_id=os.getenv("AZURE_CLIENT_ID")
-    )
+    credential = build_default_credential(managed_identity_client_id=os.getenv("AZURE_CLIENT_ID"))
     print(f"Initialized DefaultAzureCredential: {type(credential).__name__}")
     auth_info = verify_cli_auth(use_mock=use_mock)
-    print(f"CLI Auth verified ({auth_info['mode']}): user={auth_info['user']}, sub={auth_info['subscription_id']}")
+    print(
+        f"CLI Auth verified ({auth_info['mode']}): user={auth_info['user']}, sub={auth_info['subscription_id']}"
+    )
 
     # 2. ADLS / Blob Storage read & write
     service_client = get_blob_service_client()
@@ -101,7 +115,9 @@ def run_demo() -> None:
     try:
         unauth_kv.get_secret("test-secret")
     except HttpResponseError as exc:
-        diag = diagnose_403_error(exc, resource_type="key_vault", principal_id=UNAUTHORIZED_PRINCIPAL_ID)
+        diag = diagnose_403_error(
+            exc, resource_type="key_vault", principal_id=UNAUTHORIZED_PRINCIPAL_ID
+        )
         print(f"Key Vault 403 captured -> status={diag.status_code}, code={diag.error_code}")
         print(f"  Root cause:  {diag.root_cause}")
         print(f"  Remediation: {diag.remediation}")
@@ -120,7 +136,9 @@ def run_demo() -> None:
         try:
             raw_unauth_client.upload_blob(name="unauth_probe.txt", data=b"denied", overwrite=True)
         except HttpResponseError as exc:
-            diag = diagnose_403_error(exc, resource_type="storage", principal_id=UNAUTHORIZED_PRINCIPAL_ID)
+            diag = diagnose_403_error(
+                exc, resource_type="storage", principal_id=UNAUTHORIZED_PRINCIPAL_ID
+            )
             print(f"Storage 403 captured -> status={diag.status_code}, code={diag.error_code}")
             print(f"  Root cause:  {diag.root_cause}")
             print(f"  Remediation: {diag.remediation}")

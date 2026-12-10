@@ -1,0 +1,11 @@
+environment              = "dev"
+name                     = "rg-inno-dev-mock"
+location                 = "westeurope"
+storage_account_name     = "stinnoazuredevmock"
+account_replication_type = "LRS"
+key_vault_name           = "kv-inno-dev-mock"
+data_factory_name        = "adf-inno-dev-mock"
+adf_copy_retry_count     = 2
+log_retention_days       = 30
+monthly_budget_amount    = 50
+budget_contact_emails    = ["dev-finops@example.com"]

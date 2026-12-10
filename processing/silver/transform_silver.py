@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Sequence
 
 from delta.tables import DeltaTable
 from pyspark.sql import Column, DataFrame, SparkSession, Window
@@ -270,8 +270,28 @@ def run_schema_evolution_scenario(
 
     v3_df = spark.createDataFrame(
         [
-            ("ORD-E2", 102, 175.0, "completed", "2026-01-03T12:00:00Z", 0.05, "mobile", 17, "eu-central-1"),
-            ("ORD-E4", 104, 310.0, "completed", "2026-01-03T13:00:00Z", 0.0, "partner", 31, "us-east-1"),
+            (
+                "ORD-E2",
+                102,
+                175.0,
+                "completed",
+                "2026-01-03T12:00:00Z",
+                0.05,
+                "mobile",
+                17,
+                "eu-central-1",
+            ),
+            (
+                "ORD-E4",
+                104,
+                310.0,
+                "completed",
+                "2026-01-03T13:00:00Z",
+                0.0,
+                "partner",
+                31,
+                "us-east-1",
+            ),
         ],
         schema=[
             "order_id",
@@ -364,7 +384,9 @@ def run_duplicate_scenario(
     DeltaTable.forPath(spark, str(target_path)).alias("tgt").merge(
         deduped_df.alias("src"),
         "tgt.order_id = src.order_id",
-    ).whenMatchedUpdateAll(condition="src.updated_at >= tgt.updated_at").whenNotMatchedInsertAll().execute()
+    ).whenMatchedUpdateAll(
+        condition="src.updated_at >= tgt.updated_at"
+    ).whenNotMatchedInsertAll().execute()
 
     final_rows = {
         row["order_id"]: row.asDict()

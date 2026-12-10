@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 import json
 from pathlib import Path
 import shutil
@@ -245,9 +245,11 @@ def run_all_demos(
             ],
         )
         cdc_valid, _ = transform_orders(cdc_df)
-        cdc_valid = cdc_valid.withColumn("_batch_id", F.lit("batch_cdc_demo")).withColumn(
-            "_source_format", F.lit("cdc")
-        ).withColumn("_ingested_at", F.current_timestamp())
+        cdc_valid = (
+            cdc_valid.withColumn("_batch_id", F.lit("batch_cdc_demo"))
+            .withColumn("_source_format", F.lit("cdc"))
+            .withColumn("_ingested_at", F.current_timestamp())
+        )
         task_07 = merge_silver_orders(spark, lakehouse_dir / "silver" / "orders", cdc_valid)
         print(
             f"[7/14] Delta MERGE CDC: inserted={task_07['num_inserted']}, "
@@ -333,7 +335,7 @@ def run_all_demos(
         )
 
         summary = {
-            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "generated_at": datetime.now(UTC).isoformat(),
             "task_01_spark_env": task_01,
             "task_02_multiformat_io": task_02,
             "task_03_transformations": task_03,
@@ -355,10 +357,7 @@ def run_all_demos(
         )
 
         if keep_ui_seconds > 0:
-            print(
-                f"Spark UI available at {spark.sparkContext.uiWebUrl} "
-                f"for {keep_ui_seconds}s..."
-            )
+            print(f"Spark UI available at {spark.sparkContext.uiWebUrl} for {keep_ui_seconds}s...")
             time.sleep(keep_ui_seconds)
 
         return summary

@@ -1,3 +1,14 @@
+variable "environment" {
+  description = "Simulated environment profile (mock, dev, prod)"
+  type        = string
+  default     = "mock"
+
+  validation {
+    condition     = contains(["mock", "dev", "prod"], var.environment)
+    error_message = "environment must be one of mock, dev, prod."
+  }
+}
+
 variable "name" {
   description = "Mock Resource Group name"
   type        = string
@@ -57,4 +68,48 @@ variable "adf_copy_retry_count" {
   description = "Retry count for mock ADF Copy activity"
   type        = number
   default     = 3
+
+  validation {
+    condition     = var.adf_copy_retry_count >= 1 && var.adf_copy_retry_count <= 10
+    error_message = "adf_copy_retry_count must be between 1 and 10."
+  }
+}
+
+variable "account_replication_type" {
+  description = "Mock storage replication tier"
+  type        = string
+  default     = "LRS"
+
+  validation {
+    condition     = contains(["LRS", "GRS", "RAGRS", "ZRS", "GZRS"], var.account_replication_type)
+    error_message = "account_replication_type must be one of LRS, GRS, RAGRS, ZRS, GZRS."
+  }
+}
+
+variable "log_retention_days" {
+  description = "Mock Log Analytics retention period in days"
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.log_retention_days >= 30 && var.log_retention_days <= 730
+    error_message = "log_retention_days must be between 30 and 730."
+  }
+}
+
+variable "monthly_budget_amount" {
+  description = "Mock monthly Azure Consumption Budget limit in USD"
+  type        = number
+  default     = 50
+
+  validation {
+    condition     = var.monthly_budget_amount > 0
+    error_message = "monthly_budget_amount must be greater than 0."
+  }
+}
+
+variable "budget_contact_emails" {
+  description = "Emails notified on mock budget threshold breach"
+  type        = list(string)
+  default     = ["finops-mock@example.com"]
 }

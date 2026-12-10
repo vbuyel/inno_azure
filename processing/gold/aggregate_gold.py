@@ -61,10 +61,9 @@ def build_gold_layer(
     )
     spend_desc = Window.orderBy(F.col("lifetime_net_spend").desc(), F.col("customer_id").asc())
     spend_asc = Window.orderBy(F.col("lifetime_net_spend").asc(), F.col("customer_id").asc())
-    customer_360 = (
-        c360_base.withColumn("lifetime_spend_rank", F.dense_rank().over(spend_desc))
-        .withColumn("spend_quartile", F.ntile(4).over(spend_asc))
-    )
+    customer_360 = c360_base.withColumn(
+        "lifetime_spend_rank", F.dense_rank().over(spend_desc)
+    ).withColumn("spend_quartile", F.ntile(4).over(spend_asc))
 
     c360_path = gold_dir / "customer_360"
     customer_360.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(
@@ -77,11 +76,7 @@ def build_gold_layer(
         F.round(F.sum("amount"), 2).alias("gross_revenue"),
         F.round(F.sum("net_amount"), 2).alias("net_revenue"),
     )
-    rolling_win = (
-        Window.partitionBy("region", "category")
-        .orderBy("order_date")
-        .rowsBetween(-2, 0)
-    )
+    rolling_win = Window.partitionBy("region", "category").orderBy("order_date").rowsBetween(-2, 0)
     daily_region_revenue = daily_base.withColumn(
         "rolling_3day_net_revenue",
         F.round(F.sum("net_revenue").over(rolling_win), 2),

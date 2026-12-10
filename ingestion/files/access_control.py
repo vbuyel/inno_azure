@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from azure.core.exceptions import HttpResponseError
 from azure.storage.blob import (
-    BlobServiceClient,
     ContainerClient,
     ContainerSasPermissions,
     generate_container_sas,
@@ -39,7 +38,7 @@ def build_container_client_with_sas(
     ttl_minutes: int = 30,
 ) -> ContainerClient:
     """Create a ContainerClient authenticated with a scoped SAS token for a specific identity."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     sas_token = generate_container_sas(
         account_name=account_name,
         container_name=container_name,

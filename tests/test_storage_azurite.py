@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 import socket
 import subprocess
@@ -137,7 +136,9 @@ def test_identity_access_levels_on_azurite(azurite_service: BlobServiceClient) -
         "bronze",
         ContainerSasPermissions(read=True, write=True, create=True, delete=True, list=True),
     )
-    contrib_results = probe_container_access("pipeline_contributor", contributor_client, "bronze", "probe.txt")
+    contrib_results = probe_container_access(
+        "pipeline_contributor", contributor_client, "bronze", "probe.txt"
+    )
     assert all(r.allowed for r in contrib_results), contrib_results
 
     # 2. Analyst reader identity on gold: read/list allowed, write & delete denied (HTTP 403)
@@ -184,14 +185,28 @@ def test_rbac_and_acl_policy_model() -> None:
     }
 
     # Contributor can read/write/delete everywhere
-    assert evaluate_rbac_and_acl("11111111-1111-1111-1111-111111111111", "raw", "write", rbac_assignments, container_acls)
-    assert evaluate_rbac_and_acl("11111111-1111-1111-1111-111111111111", "gold", "read", rbac_assignments, container_acls)
+    assert evaluate_rbac_and_acl(
+        "11111111-1111-1111-1111-111111111111", "raw", "write", rbac_assignments, container_acls
+    )
+    assert evaluate_rbac_and_acl(
+        "11111111-1111-1111-1111-111111111111", "gold", "read", rbac_assignments, container_acls
+    )
 
     # Analyst can only read gold
-    assert evaluate_rbac_and_acl("22222222-2222-2222-2222-222222222222", "gold", "read", rbac_assignments, container_acls)
-    assert not evaluate_rbac_and_acl("22222222-2222-2222-2222-222222222222", "gold", "write", rbac_assignments, container_acls)
-    assert not evaluate_rbac_and_acl("22222222-2222-2222-2222-222222222222", "raw", "read", rbac_assignments, container_acls)
+    assert evaluate_rbac_and_acl(
+        "22222222-2222-2222-2222-222222222222", "gold", "read", rbac_assignments, container_acls
+    )
+    assert not evaluate_rbac_and_acl(
+        "22222222-2222-2222-2222-222222222222", "gold", "write", rbac_assignments, container_acls
+    )
+    assert not evaluate_rbac_and_acl(
+        "22222222-2222-2222-2222-222222222222", "raw", "read", rbac_assignments, container_acls
+    )
 
     # ACL-only ingestor can write to raw, but not read gold
-    assert evaluate_rbac_and_acl("44444444-4444-4444-4444-444444444444", "raw", "write", rbac_assignments, container_acls)
-    assert not evaluate_rbac_and_acl("44444444-4444-4444-4444-444444444444", "gold", "read", rbac_assignments, container_acls)
+    assert evaluate_rbac_and_acl(
+        "44444444-4444-4444-4444-444444444444", "raw", "write", rbac_assignments, container_acls
+    )
+    assert not evaluate_rbac_and_acl(
+        "44444444-4444-4444-4444-444444444444", "gold", "read", rbac_assignments, container_acls
+    )

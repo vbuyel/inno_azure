@@ -85,7 +85,7 @@ resource "terraform_data" "storage_account" {
     location              = terraform_data.resource_group.output.location
     account_kind          = "StorageV2"
     account_tier          = "Standard"
-    replication_type      = "LRS"
+    replication_type      = var.account_replication_type
     is_hns_enabled        = var.is_hns_enabled
     primary_blob_endpoint = "https://${var.storage_account_name}.blob.core.windows.net/"
     primary_dfs_endpoint  = "https://${var.storage_account_name}.dfs.core.windows.net/"
@@ -307,5 +307,45 @@ resource "terraform_data" "adf_copy_pipeline" {
         }
       }
     }
+  }
+}
+
+# Эмуляция azurerm_log_analytics_workspace (централизованное логирование)
+resource "terraform_data" "log_analytics" {
+  input = {
+    id                  = "${local.resource_id}/providers/Microsoft.OperationalInsights/workspaces/log-inno-${var.environment}"
+    name                = "log-inno-${var.environment}"
+    resource_group_name = terraform_data.resource_group.output.name
+    location            = terraform_data.resource_group.output.location
+    sku                 = "PerGB2018"
+    retention_in_days   = var.log_retention_days
+  }
+}
+
+# Эмуляция azurerm_monitor_action_group (уведомления об ошибках и бюджете)
+resource "terraform_data" "alert_action_group" {
+  input = {
+    id                  = "${local.resource_id}/providers/Microsoft.Insights/actionGroups/ag-inno-${var.environment}-alerts"
+    name                = "ag-inno-${var.environment}-alerts"
+    resource_group_name = terraform_data.resource_group.output.name
+    contact_emails      = var.budget_contact_emails
+  }
+}
+
+# Эмуляция azurerm_consumption_budget_resource_group (Cost Budget)
+resource "terraform_data" "cost_budget" {
+  input = {
+    id                = "${local.resource_id}/providers/Microsoft.Consumption/budgets/budget-inno-${var.environment}"
+    name              = "budget-inno-${var.environment}"
+    resource_group_id = terraform_data.resource_group.output.id
+    amount            = var.monthly_budget_amount
+    time_grain        = "Monthly"
+    contact_emails    = var.budget_contact_emails
+    contact_groups    = [terraform_data.alert_action_group.output.id]
+    notifications = [
+      { threshold = 50, operator = "GreaterThan", threshold_type = "Actual" },
+      { threshold = 80, operator = "GreaterThan", threshold_type = "Actual" },
+      { threshold = 100, operator = "GreaterThan", threshold_type = "Forecasted" },
+    ]
   }
 }

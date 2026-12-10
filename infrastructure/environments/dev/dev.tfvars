@@ -1,0 +1,19 @@
+environment                = "dev"
+resource_group_name        = "rg-inno-dev"
+location                   = "westeurope"
+storage_account_name       = "stinnoazuredev001"
+account_replication_type   = "LRS"
+shared_access_key_enabled  = true
+key_vault_name             = "kv-inno-dev-001"
+key_vault_soft_delete_days = 7
+key_vault_purge_protection = false
+data_factory_name          = "adf-inno-dev-001"
+adf_copy_retry_count       = 2
+log_retention_days         = 30
+log_daily_quota_gb         = 1
+monthly_budget_amount      = 50
+budget_contact_emails      = ["dev-finops@example.com"]
+tags = {
+  cost_center = "engineering-dev"
+  criticality = "low"
+}

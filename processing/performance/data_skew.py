@@ -72,7 +72,9 @@ def run_data_skew_experiment(
     fact_df = hot_df.unionAll(normal_df).cache()
     fact_df.count()
 
-    hot_dim = spark.createDataFrame([("CUST-HOT-0001", 1.25, "vip")], ["customer_id", "multiplier", "segment"])
+    hot_dim = spark.createDataFrame(
+        [("CUST-HOT-0001", 1.25, "vip")], ["customer_id", "multiplier", "segment"]
+    )
     normal_dim = spark.range(1, num_normal_keys + 1).select(
         F.format_string("CUST-%04d", F.col("id")).alias("customer_id"),
         F.lit(1.0).cast("double").alias("multiplier"),
@@ -94,7 +96,11 @@ def run_data_skew_experiment(
             t0 = time.perf_counter()
             baseline_joined = (
                 fact_df.repartition(shuffle_partitions, "customer_id")
-                .join(dim_df.repartition(shuffle_partitions, "customer_id"), on="customer_id", how="inner")
+                .join(
+                    dim_df.repartition(shuffle_partitions, "customer_id"),
+                    on="customer_id",
+                    how="inner",
+                )
                 .withColumn("weighted_amount", F.col("amount") * F.col("multiplier"))
             )
             baseline_skew = _measure_partition_skew(baseline_joined)

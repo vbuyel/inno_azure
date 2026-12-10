@@ -35,7 +35,9 @@ def test_default_azure_credential_and_mock_cli_auth() -> None:
     assert auth["token_type"] == "Bearer"
 
 
-def test_key_vault_secret_set_get_and_403_investigation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_key_vault_secret_set_get_and_403_investigation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     kv_state = tmp_path / "mock-kv.json"
     monkeypatch.setenv("MOCK_AZ_KV_STATE_FILE", str(kv_state))
 
@@ -68,8 +70,12 @@ def test_key_vault_secret_set_get_and_403_investigation(tmp_path: Path, monkeypa
     assert "Key Vault Secrets User" in diag.remediation
 
 
-def test_storage_403_with_unauthorized_identity_on_azurite(azurite_service: BlobServiceClient) -> None:  # noqa: F811
-    gold_sas = build_container_client_with_sas("gold", ContainerSasPermissions(read=True, list=True))
+def test_storage_403_with_unauthorized_identity_on_azurite(
+    azurite_service: BlobServiceClient,  # noqa: F811
+) -> None:
+    gold_sas = build_container_client_with_sas(
+        "gold", ContainerSasPermissions(read=True, list=True)
+    )
     unauthorized_raw = ContainerClient.from_container_url(gold_sas.url.replace("/gold?", "/raw?"))
 
     with pytest.raises(HttpResponseError) as exc_info:

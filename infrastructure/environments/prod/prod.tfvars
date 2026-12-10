@@ -1,0 +1,20 @@
+environment                     = "prod"
+resource_group_name             = "rg-inno-prod"
+location                        = "westeurope"
+storage_account_name            = "stinnoazureprod001"
+account_replication_type        = "GRS"
+shared_access_key_enabled       = false
+key_vault_name                  = "kv-inno-prod-001"
+key_vault_soft_delete_days      = 90
+key_vault_purge_protection      = true
+data_factory_name               = "adf-inno-prod-001"
+adf_copy_retry_count            = 5
+adf_copy_retry_interval_seconds = 60
+log_retention_days              = 90
+log_daily_quota_gb              = 10
+monthly_budget_amount           = 500
+budget_contact_emails           = ["prod-finops@example.com", "platform-leads@example.com"]
+tags = {
+  cost_center = "production-data-platform"
+  sla_tier    = "tier-1"
+}

@@ -66,7 +66,9 @@ def apply_scd1_dim_product(
     updated = 0
     unchanged = 0
 
-    next_sk = conn.execute("SELECT COALESCE(MAX(product_sk), 0) + 1 FROM dwh__dim_product").fetchone()[0]
+    next_sk = conn.execute(
+        "SELECT COALESCE(MAX(product_sk), 0) + 1 FROM dwh__dim_product"
+    ).fetchone()[0]
 
     for row in staged_products:
         pid = int(row["product_id"])
@@ -92,7 +94,11 @@ def apply_scd1_dim_product(
             )
             next_sk += 1
             inserted += 1
-        elif (existing[1], existing[2], round(float(existing[3]), 2)) != (sku, category, unit_price):
+        elif (existing[1], existing[2], round(float(existing[3]), 2)) != (
+            sku,
+            category,
+            unit_price,
+        ):
             conn.execute(
                 """
                 UPDATE dwh__dim_product
@@ -120,7 +126,9 @@ def apply_scd2_dim_customer(
     expired_and_versioned = 0
     unchanged = 0
 
-    next_sk = conn.execute("SELECT COALESCE(MAX(customer_sk), 0) + 1 FROM dwh__dim_customer").fetchone()[0]
+    next_sk = conn.execute(
+        "SELECT COALESCE(MAX(customer_sk), 0) + 1 FROM dwh__dim_customer"
+    ).fetchone()[0]
 
     for row in staged_customers:
         cid = int(row["customer_id"])
@@ -152,9 +160,19 @@ def apply_scd2_dim_customer(
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
                 """,
                 (
-                    next_sk, cid, full_name, tier, city, country,
-                    tag_count, is_vip, effective_ts, MAX_EFFECTIVE_TO,
-                    new_hash, effective_ts, loaded_at,
+                    next_sk,
+                    cid,
+                    full_name,
+                    tier,
+                    city,
+                    country,
+                    tag_count,
+                    is_vip,
+                    effective_ts,
+                    MAX_EFFECTIVE_TO,
+                    new_hash,
+                    effective_ts,
+                    loaded_at,
                 ),
             )
             next_sk += 1
@@ -181,9 +199,19 @@ def apply_scd2_dim_customer(
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
                 """,
                 (
-                    next_sk, cid, full_name, tier, city, country,
-                    tag_count, is_vip, effective_ts, MAX_EFFECTIVE_TO,
-                    new_hash, effective_ts, loaded_at,
+                    next_sk,
+                    cid,
+                    full_name,
+                    tier,
+                    city,
+                    country,
+                    tag_count,
+                    is_vip,
+                    effective_ts,
+                    MAX_EFFECTIVE_TO,
+                    new_hash,
+                    effective_ts,
+                    loaded_at,
                 ),
             )
             next_sk += 1

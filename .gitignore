@@ -4,7 +4,11 @@
 *.tfstate
 *.tfstate.*
 *.tfvars
+!dev.tfvars
+!prod.tfvars
 *.tfvars.json
+*.tfplan
+tfplan.binary
 crash.log
 override.tf
 override.tf.json
@@ -19,6 +23,7 @@ override.tf.json
 __pycache__/
 *.pyc
 .pytest_cache/
+.ruff_cache/
 
 # Local Azurite & generated test data
 .azurite/
@@ -35,3 +40,5 @@ data/generated/
 spark-warehouse/
 derby.log
 .mock_adf_runtime/
+.mock_monitoring/
+logs/

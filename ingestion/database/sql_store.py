@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 import sqlite3
-from typing import Iterator
 
 import pandas as pd
 
@@ -23,7 +23,7 @@ ALLOWED_SOURCE_TABLES: dict[str, tuple[str, ...]] = {
 
 def utc_now_iso() -> str:
     """Return current UTC timestamp in ISO-8601 format."""
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _validate_source_table(table_name: str, watermark_column: str = "updated_at") -> None:

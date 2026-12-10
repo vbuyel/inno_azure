@@ -39,8 +39,20 @@ def main() -> None:
         scd1 = apply_scd1_dim_product(
             conn,
             [
-                {"product_id": 1, "sku": "SKU-0001-V2", "category": "electronics", "unit_price": 299.99, "updated_at": "2026-02-02T10:00:00"},
-                {"product_id": 999, "sku": "SKU-0999", "category": "sports", "unit_price": 89.50, "updated_at": "2026-02-02T10:00:00"},
+                {
+                    "product_id": 1,
+                    "sku": "SKU-0001-V2",
+                    "category": "electronics",
+                    "unit_price": 299.99,
+                    "updated_at": "2026-02-02T10:00:00",
+                },
+                {
+                    "product_id": 999,
+                    "sku": "SKU-0999",
+                    "category": "sports",
+                    "unit_price": 89.50,
+                    "updated_at": "2026-02-02T10:00:00",
+                },
             ],
         )
         print(f"4. SCD Type 1 (dim_product): {scd1}")
@@ -49,8 +61,26 @@ def main() -> None:
         scd2 = apply_scd2_dim_customer(
             conn,
             [
-                {"customer_id": 1, "full_name": "Customer 001", "tier": "platinum", "city": "Berlin", "country": "DE", "tag_count": 3, "is_vip": 1, "updated_at": "2026-02-02T10:00:00"},
-                {"customer_id": 999, "full_name": "Customer 999", "tier": "silver", "city": "Vilnius", "country": "LT", "tag_count": 1, "is_vip": 0, "updated_at": "2026-02-02T10:00:00"},
+                {
+                    "customer_id": 1,
+                    "full_name": "Customer 001",
+                    "tier": "platinum",
+                    "city": "Berlin",
+                    "country": "DE",
+                    "tag_count": 3,
+                    "is_vip": 1,
+                    "updated_at": "2026-02-02T10:00:00",
+                },
+                {
+                    "customer_id": 999,
+                    "full_name": "Customer 999",
+                    "tier": "silver",
+                    "city": "Vilnius",
+                    "country": "LT",
+                    "tag_count": 1,
+                    "is_vip": 0,
+                    "updated_at": "2026-02-02T10:00:00",
+                },
             ],
         )
         print(f"5. SCD Type 2 (dim_customer): {scd2}")

@@ -1,0 +1,11 @@
+environment              = "prod"
+name                     = "rg-inno-prod-mock"
+location                 = "westeurope"
+storage_account_name     = "stinnoazureprodmock"
+account_replication_type = "GRS"
+key_vault_name           = "kv-inno-prod-mock"
+data_factory_name        = "adf-inno-prod-mock"
+adf_copy_retry_count     = 5
+log_retention_days       = 90
+monthly_budget_amount    = 500
+budget_contact_emails    = ["prod-finops@example.com", "platform-leads@example.com"]

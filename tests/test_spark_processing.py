@@ -5,9 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from delta.tables import DeltaTable
-import pytest
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
+import pytest
 
 from processing.bronze.ingest_bronze import ingest_to_bronze
 from processing.gold.aggregate_gold import build_gold_layer
@@ -99,7 +99,9 @@ def test_02_read_csv_json_parquet(
     customers_df = read_json_customers(spark, raw_datasets["json"], explicit_schema=True)
     address_type = dict(summary["json_customers"]["columns"])["address"]
     assert "city:string" in address_type and "country:string" in address_type
-    assert customers_df.select("address.city").filter(F.col("address.city").isNotNull()).count() == 30
+    assert (
+        customers_df.select("address.city").filter(F.col("address.city").isNotNull()).count() == 30
+    )
 
 
 def test_03_pyspark_transformations(
@@ -187,9 +189,12 @@ def test_05_window_functions(
     enriched = build_enriched_orders_join(valid_orders, cleaned_customers, products)
 
     windowed = apply_customer_order_windows(enriched)
-    assert windowed.filter(F.col("customer_order_seq") == 1).filter(
-        F.col("prev_order_amount").isNotNull()
-    ).count() == 0
+    assert (
+        windowed.filter(F.col("customer_order_seq") == 1)
+        .filter(F.col("prev_order_amount").isNotNull())
+        .count()
+        == 0
+    )
     assert windowed.filter(F.col("customer_running_spend") < F.col("net_amount")).count() == 0
 
     # Verify sum of region_revenue_share per region is ~1.0
@@ -215,7 +220,9 @@ def test_06_medallion_bronze_silver_gold(
     bronze_res = ingest_to_bronze(spark, raw_datasets, lakehouse / "bronze", batch_id="b1")
     assert bronze_res["orders"]["total_rows"] == 120
 
-    silver_res = build_silver_layer(spark, lakehouse / "bronze", lakehouse / "silver", batch_id="b1")
+    silver_res = build_silver_layer(
+        spark, lakehouse / "bronze", lakehouse / "silver", batch_id="b1"
+    )
     assert silver_res["orders"]["total_rows"] == 118
     assert silver_res["orders_quarantine"]["total_rows"] == 2
     assert silver_res["customers"]["total_rows"] == 30
@@ -309,9 +316,11 @@ def test_07_delta_merge_cdc(
         ),
     )
     cdc_valid, _ = transform_orders(cdc_raw)
-    cdc_valid = cdc_valid.withColumn("_batch_id", F.lit("b_cdc")).withColumn(
-        "_source_format", F.lit("cdc")
-    ).withColumn("_ingested_at", F.current_timestamp())
+    cdc_valid = (
+        cdc_valid.withColumn("_batch_id", F.lit("b_cdc"))
+        .withColumn("_source_format", F.lit("cdc"))
+        .withColumn("_ingested_at", F.current_timestamp())
+    )
 
     metrics = merge_silver_orders(spark, silver_orders_path, cdc_valid)
     assert metrics["num_inserted"] == 1
@@ -396,7 +405,9 @@ def test_12_join_performance_benchmark(spark: SparkSession) -> None:
     assert strategies["broadcast_hash"]["operator_verified"] is True
     assert strategies["sort_merge"]["operator_verified"] is True
     assert strategies["shuffle_hash"]["operator_verified"] is True
-    assert strategies["broadcast_hash"]["exchange_count"] < strategies["sort_merge"]["exchange_count"]
+    assert (
+        strategies["broadcast_hash"]["exchange_count"] < strategies["sort_merge"]["exchange_count"]
+    )
 
 
 def test_13_small_files_problem_and_optimize(spark: SparkSession, tmp_path: Path) -> None:
@@ -427,7 +438,9 @@ def test_14_idempotent_job_rerun_and_recovery(
     run2 = run_medallion_pipeline(spark, raw_datasets, lakehouse, batch_id="batch_01")
     assert run1["bronze"]["orders"]["total_rows"] == run2["bronze"]["orders"]["total_rows"] == 120
     assert run1["silver"]["orders"]["total_rows"] == run2["silver"]["orders"]["total_rows"] == 118
-    assert run1["gold"]["customer_360"]["row_count"] == run2["gold"]["customer_360"]["row_count"] == 30
+    assert (
+        run1["gold"]["customer_360"]["row_count"] == run2["gold"]["customer_360"]["row_count"] == 30
+    )
 
     # 2. Simulated failure mid-job (before Gold) followed by recovery rerun
     raw_batch2_dir = tmp_path / "raw_batch2"

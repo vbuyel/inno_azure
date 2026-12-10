@@ -36,9 +36,7 @@ EXPECTED_SQL_FILES: set[str] = {
 def test_all_sql_files_present_and_non_empty() -> None:
     """Verify every expected `.sql` file exists under SQL_ROOT and loads non-empty SQL."""
     discovered = {
-        path.relative_to(SQL_ROOT).as_posix()
-        for path in SQL_ROOT.rglob("*.sql")
-        if path.is_file()
+        path.relative_to(SQL_ROOT).as_posix() for path in SQL_ROOT.rglob("*.sql") if path.is_file()
     }
     assert discovered == EXPECTED_SQL_FILES
 

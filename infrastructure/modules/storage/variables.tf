@@ -12,6 +12,28 @@ variable "location" {
 variable "storage_account_name" {
   description = "Globally unique Storage Account name (3-24 lowercase alphanumeric)"
   type        = string
+
+  validation {
+    condition     = can(regex("^[a-z0-9]{3,24}$", var.storage_account_name))
+    error_message = "storage_account_name must be 3 to 24 lowercase alphanumeric characters."
+  }
+}
+
+variable "account_replication_type" {
+  description = "Storage account replication type (LRS, GRS, RAGRS, ZRS, GZRS)"
+  type        = string
+  default     = "LRS"
+
+  validation {
+    condition     = contains(["LRS", "GRS", "RAGRS", "ZRS", "GZRS"], var.account_replication_type)
+    error_message = "account_replication_type must be one of LRS, GRS, RAGRS, ZRS, GZRS."
+  }
+}
+
+variable "tags" {
+  description = "Resource tags"
+  type        = map(string)
+  default     = {}
 }
 
 variable "is_hns_enabled" {

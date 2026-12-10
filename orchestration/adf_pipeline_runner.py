@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 import time
-from typing import Callable
 import uuid
 
 import pandas as pd
@@ -16,6 +16,10 @@ from ingestion.files.storage_client import (
     get_blob_service_client,
     upload_parquet_dataframe,
 )
+from monitoring.logging_config import get_logger, log_context
+from monitoring.notifications import AlertDispatcher, AlertSeverity
+
+logger = get_logger(__name__)
 
 
 @dataclass(frozen=True)
@@ -125,114 +129,164 @@ def _copy_single_table(
     run_id: str,
     table_name: str,
     uploader: SinkUploader,
+    alert_dispatcher: AlertDispatcher | None = None,
 ) -> TableCopyResult:
     """Execute incremental copy with watermark pattern, retry, and SQL logging for one table."""
-    watermark_before = store.get_watermark(table_name, params.watermark_column)
-    log_id = store.start_log_entry(
-        run_id=run_id,
-        pipeline_name=params.pipeline_name,
-        table_name=table_name,
-        watermark_before=watermark_before,
-    )
-
-    try:
-        df = store.fetch_incremental_rows(
+    with log_context(run_id=run_id, pipeline_name=params.pipeline_name, table_name=table_name):
+        watermark_before = store.get_watermark(table_name, params.watermark_column)
+        log_id = store.start_log_entry(
+            run_id=run_id,
+            pipeline_name=params.pipeline_name,
             table_name=table_name,
-            last_watermark=watermark_before,
-            watermark_column=params.watermark_column,
+            watermark_before=watermark_before,
         )
-        rows_read = len(df)
+        logger.info(
+            "Starting incremental copy for table '%s' (watermark=%s)",
+            table_name,
+            watermark_before,
+        )
 
-        if rows_read == 0:
+        try:
+            df = store.fetch_incremental_rows(
+                table_name=table_name,
+                last_watermark=watermark_before,
+                watermark_column=params.watermark_column,
+            )
+            rows_read = len(df)
+
+            if rows_read == 0:
+                store.finish_log_entry(
+                    log_id,
+                    status="SKIPPED",
+                    rows_read=0,
+                    rows_loaded=0,
+                    watermark_after=watermark_before,
+                    attempt_count=1,
+                )
+                logger.info("No new incremental rows for table '%s'; skipping", table_name)
+                return TableCopyResult(
+                    table_name=table_name,
+                    status="SKIPPED",
+                    rows_read=0,
+                    rows_loaded=0,
+                    watermark_before=watermark_before,
+                    watermark_after=watermark_before,
+                    attempt_count=1,
+                )
+
+            blob_name = f"{table_name}/{table_name}_{run_id}.parquet"
+            _, attempt_count = _execute_with_retry(
+                operation=lambda: uploader(params.sink_container, blob_name, df),
+                max_retries=params.max_retries,
+                retry_delay_seconds=params.retry_delay_seconds,
+            )
+
+            new_watermark = str(df[params.watermark_column].max())
+            store.upsert_watermark(
+                table_name=table_name,
+                new_watermark=new_watermark,
+                watermark_column=params.watermark_column,
+            )
             store.finish_log_entry(
                 log_id,
-                status="SKIPPED",
+                status="SUCCESS",
+                rows_read=rows_read,
+                rows_loaded=rows_read,
+                watermark_after=new_watermark,
+                attempt_count=attempt_count,
+            )
+            logger.info(
+                "Table '%s' copied successfully (rows=%d, attempts=%d, watermark=%s -> %s)",
+                table_name,
+                rows_read,
+                attempt_count,
+                watermark_before,
+                new_watermark,
+            )
+            return TableCopyResult(
+                table_name=table_name,
+                status="SUCCESS",
+                rows_read=rows_read,
+                rows_loaded=rows_read,
+                watermark_before=watermark_before,
+                watermark_after=new_watermark,
+                attempt_count=attempt_count,
+                sink_blob=blob_name,
+            )
+        except _RetryExhaustedError as exc:
+            rows_read_val = len(df) if "df" in locals() else 0
+            store.finish_log_entry(
+                log_id,
+                status="FAILED",
+                rows_read=rows_read_val,
+                rows_loaded=0,
+                watermark_after=watermark_before,
+                attempt_count=exc.attempts,
+                error_message=str(exc.cause),
+            )
+            logger.error(
+                "Table '%s' failed after %d attempts: %s",
+                table_name,
+                exc.attempts,
+                exc.cause,
+            )
+            if alert_dispatcher is not None:
+                alert_dispatcher.notify_error(
+                    title=f"Pipeline Copy Failed: {params.pipeline_name}.{table_name}",
+                    message=f"Exhausted {exc.attempts} retries: {exc.cause}",
+                    source=params.pipeline_name,
+                    run_id=run_id,
+                    severity=AlertSeverity.ERROR,
+                    metadata={
+                        "table_name": table_name,
+                        "attempts": exc.attempts,
+                        "watermark_preserved": watermark_before,
+                        "rows_read": rows_read_val,
+                    },
+                )
+            return TableCopyResult(
+                table_name=table_name,
+                status="FAILED",
+                rows_read=rows_read_val,
+                rows_loaded=0,
+                watermark_before=watermark_before,
+                watermark_after=watermark_before,
+                attempt_count=exc.attempts,
+                error_message=str(exc.cause),
+            )
+        except Exception as exc:  # noqa: BLE001 - ADF ForEach error-handling branch
+            store.finish_log_entry(
+                log_id,
+                status="FAILED",
                 rows_read=0,
                 rows_loaded=0,
                 watermark_after=watermark_before,
                 attempt_count=1,
+                error_message=str(exc),
             )
+            logger.exception("Unexpected error copying table '%s': %s", table_name, exc)
+            if alert_dispatcher is not None:
+                alert_dispatcher.notify_error(
+                    title=f"Pipeline Error: {params.pipeline_name}.{table_name}",
+                    message=str(exc),
+                    source=params.pipeline_name,
+                    run_id=run_id,
+                    severity=AlertSeverity.CRITICAL,
+                    metadata={
+                        "table_name": table_name,
+                        "watermark_preserved": watermark_before,
+                    },
+                )
             return TableCopyResult(
                 table_name=table_name,
-                status="SKIPPED",
+                status="FAILED",
                 rows_read=0,
                 rows_loaded=0,
                 watermark_before=watermark_before,
                 watermark_after=watermark_before,
                 attempt_count=1,
+                error_message=str(exc),
             )
-
-        blob_name = f"{table_name}/{table_name}_{run_id}.parquet"
-        _, attempt_count = _execute_with_retry(
-            operation=lambda: uploader(params.sink_container, blob_name, df),
-            max_retries=params.max_retries,
-            retry_delay_seconds=params.retry_delay_seconds,
-        )
-
-        new_watermark = str(df[params.watermark_column].max())
-        store.upsert_watermark(
-            table_name=table_name,
-            new_watermark=new_watermark,
-            watermark_column=params.watermark_column,
-        )
-        store.finish_log_entry(
-            log_id,
-            status="SUCCESS",
-            rows_read=rows_read,
-            rows_loaded=rows_read,
-            watermark_after=new_watermark,
-            attempt_count=attempt_count,
-        )
-        return TableCopyResult(
-            table_name=table_name,
-            status="SUCCESS",
-            rows_read=rows_read,
-            rows_loaded=rows_read,
-            watermark_before=watermark_before,
-            watermark_after=new_watermark,
-            attempt_count=attempt_count,
-            sink_blob=blob_name,
-        )
-    except _RetryExhaustedError as exc:
-        store.finish_log_entry(
-            log_id,
-            status="FAILED",
-            rows_read=len(df) if "df" in locals() else 0,
-            rows_loaded=0,
-            watermark_after=watermark_before,
-            attempt_count=exc.attempts,
-            error_message=str(exc.cause),
-        )
-        return TableCopyResult(
-            table_name=table_name,
-            status="FAILED",
-            rows_read=len(df) if "df" in locals() else 0,
-            rows_loaded=0,
-            watermark_before=watermark_before,
-            watermark_after=watermark_before,
-            attempt_count=exc.attempts,
-            error_message=str(exc.cause),
-        )
-    except Exception as exc:  # noqa: BLE001 - ADF ForEach error-handling branch
-        store.finish_log_entry(
-            log_id,
-            status="FAILED",
-            rows_read=0,
-            rows_loaded=0,
-            watermark_after=watermark_before,
-            attempt_count=1,
-            error_message=str(exc),
-        )
-        return TableCopyResult(
-            table_name=table_name,
-            status="FAILED",
-            rows_read=0,
-            rows_loaded=0,
-            watermark_before=watermark_before,
-            watermark_after=watermark_before,
-            attempt_count=1,
-            error_message=str(exc),
-        )
 
 
 def run_copy_pipeline(
@@ -240,6 +294,7 @@ def run_copy_pipeline(
     params: PipelineParameters,
     uploader: SinkUploader,
     run_id: str | None = None,
+    alert_dispatcher: AlertDispatcher | None = None,
 ) -> PipelineRunResult:
     """Run parameterized ForEach Copy Pipeline across all configured tables."""
     effective_run_id = run_id or uuid.uuid4().hex[:12]
@@ -248,15 +303,29 @@ def run_copy_pipeline(
         pipeline_name=params.pipeline_name,
         mode="MOCK_ADF",
     )
-    for table_name in params.tables:
-        table_result = _copy_single_table(
-            store=store,
-            params=params,
-            run_id=effective_run_id,
-            table_name=table_name,
-            uploader=uploader,
+    with log_context(run_id=effective_run_id, pipeline_name=params.pipeline_name):
+        logger.info(
+            "Pipeline '%s' started (run_id=%s, tables=%s)",
+            params.pipeline_name,
+            effective_run_id,
+            list(params.tables),
         )
-        result.table_results.append(table_result)
+        for table_name in params.tables:
+            table_result = _copy_single_table(
+                store=store,
+                params=params,
+                run_id=effective_run_id,
+                table_name=table_name,
+                uploader=uploader,
+                alert_dispatcher=alert_dispatcher,
+            )
+            result.table_results.append(table_result)
+        logger.info(
+            "Pipeline '%s' finished (run_id=%s, has_failures=%s)",
+            params.pipeline_name,
+            effective_run_id,
+            result.has_failures,
+        )
     return result
 
 
@@ -282,12 +351,16 @@ def main() -> None:
     print("[MOCK MODE] === Run 1: Initial Incremental Load ===")
     run1 = run_copy_pipeline(store, params, uploader, run_id="run001")
     for item in run1.table_results:
-        print(f"  {item.table_name}: {item.status}, loaded={item.rows_loaded}, wm={item.watermark_before} -> {item.watermark_after}")
+        print(
+            f"  {item.table_name}: {item.status}, loaded={item.rows_loaded}, wm={item.watermark_before} -> {item.watermark_after}"
+        )
 
     print("[MOCK MODE] === Run 2: Immediate Rerun (No New Data) ===")
     run2 = run_copy_pipeline(store, params, uploader, run_id="run002")
     for item in run2.table_results:
-        print(f"  {item.table_name}: {item.status}, loaded={item.rows_loaded}, wm={item.watermark_before} -> {item.watermark_after}")
+        print(
+            f"  {item.table_name}: {item.status}, loaded={item.rows_loaded}, wm={item.watermark_before} -> {item.watermark_after}"
+        )
 
     print("[MOCK MODE] === Inserting New Delta Records in SQL ===")
     store.append_incremental_changes()
@@ -295,7 +368,9 @@ def main() -> None:
     print("[MOCK MODE] === Run 3: Incremental Delta Load ===")
     run3 = run_copy_pipeline(store, params, uploader, run_id="run003")
     for item in run3.table_results:
-        print(f"  {item.table_name}: {item.status}, loaded={item.rows_loaded}, wm={item.watermark_before} -> {item.watermark_after}")
+        print(
+            f"  {item.table_name}: {item.status}, loaded={item.rows_loaded}, wm={item.watermark_before} -> {item.watermark_after}"
+        )
 
     print("[MOCK MODE] === Watermarks Table (etl_watermarks) ===")
     for row in store.get_all_watermarks():

@@ -149,7 +149,9 @@ def run_optimization_benchmark(
 def main() -> None:
     results = run_optimization_benchmark()
     print("[MOCK MODE] SQLite DWH Execution Plan & Before/After Index Benchmark (25,000 orders):")
-    print(f"{'Query':<44} {'Rows':>5} {'Before(ms)':>11} {'After(ms)':>10} {'Speedup':>8} {'Idx?':>5}")
+    print(
+        f"{'Query':<44} {'Rows':>5} {'Before(ms)':>11} {'After(ms)':>10} {'Speedup':>8} {'Idx?':>5}"
+    )
     print("-" * 89)
     for r in results:
         print(

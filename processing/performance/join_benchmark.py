@@ -83,9 +83,7 @@ def benchmark_join_strategies(
             },
         ):
             bhj_df = fact_df.join(F.broadcast(dim_df), on="customer_id", how="inner")
-            results["broadcast_hash"] = _run_timed_join(
-                bhj_df, "BroadcastHashJoin", iterations
-            )
+            results["broadcast_hash"] = _run_timed_join(bhj_df, "BroadcastHashJoin", iterations)
 
         # 2. SortMergeJoin
         with spark_conf_override(
@@ -111,9 +109,7 @@ def benchmark_join_strategies(
             },
         ):
             shj_df = fact_df.join(dim_df.hint("SHUFFLE_HASH"), on="customer_id", how="inner")
-            results["shuffle_hash"] = _run_timed_join(
-                shj_df, "ShuffledHashJoin", iterations
-            )
+            results["shuffle_hash"] = _run_timed_join(shj_df, "ShuffledHashJoin", iterations)
 
         checksums = {(r["row_count"], r["total_amount"]) for r in results.values()}
         ranking = sorted(results.items(), key=lambda item: float(item[1]["mean_ms"]))

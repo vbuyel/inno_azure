@@ -1,3 +1,7 @@
+output "resource_group_id" {
+  value = module.rg.id
+}
+
 output "resource_group_name" {
   value = module.rg.name
 }
@@ -52,4 +56,20 @@ output "adf_linked_service_name" {
 
 output "adf_pipeline_name" {
   value = module.data_factory.pipeline_name
+}
+
+output "log_analytics_workspace_id" {
+  value = module.monitoring.id
+}
+
+output "alert_action_group_id" {
+  value = module.monitoring.action_group_id
+}
+
+output "cost_budget_id" {
+  value = module.cost_budget.id
+}
+
+output "cost_budget_amount" {
+  value = module.cost_budget.amount
 }

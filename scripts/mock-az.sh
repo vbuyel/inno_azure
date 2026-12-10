@@ -226,6 +226,49 @@ else:
 PY
     ;;
 
+  "consumption budget")
+    action="${1:-list}"
+    shift || true
+    env_name="dev"
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --resource-group|-g)
+          if [[ "$2" == *prod* ]]; then env_name="prod"; else env_name="dev"; fi
+          shift 2
+          ;;
+        *) shift ;;
+      esac
+    done
+    if [[ "${env_name}" == "prod" ]]; then
+      amount=500
+      spend=415.0
+      rg="rg-inno-prod"
+    else
+      amount=50
+      spend=26.5
+      rg="rg-inno-dev"
+    fi
+    cat <<EOF
+{
+  "mode": "MOCK",
+  "action": "${action}",
+  "id": "/subscriptions/${SUBSCRIPTION_ID}/resourceGroups/${rg}/providers/Microsoft.Consumption/budgets/budget-inno-${env_name}",
+  "name": "budget-inno-${env_name}",
+  "amount": ${amount},
+  "timeGrain": "Monthly",
+  "currentSpend": {
+    "amount": ${spend},
+    "unit": "USD"
+  },
+  "notifications": {
+    "Actual_GreaterThan_50_Percent": { "threshold": 50, "operator": "GreaterThan" },
+    "Actual_GreaterThan_80_Percent": { "threshold": 80, "operator": "GreaterThan" },
+    "Forecasted_GreaterThan_100_Percent": { "threshold": 100, "operator": "GreaterThan" }
+  }
+}
+EOF
+    ;;
+
   *)
     echo "Unsupported mock command: ${cmd} ${subcmd}" >&2
     exit 1

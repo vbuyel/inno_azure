@@ -168,8 +168,12 @@ def test_load_test_data_populates_all_layers_idempotently(tmp_path: Path) -> Non
     """Verify Python test data loader populates stg, dwh (with SCD2), and mart idempotently."""
     db_file = tmp_path / "warehouse_mock.db"
 
-    first = load_test_data(db_path=db_file, num_orders=200, num_customers=40, num_products=20, seed=42)
-    second = load_test_data(db_path=db_file, num_orders=200, num_customers=40, num_products=20, seed=42)
+    first = load_test_data(
+        db_path=db_file, num_orders=200, num_customers=40, num_products=20, seed=42
+    )
+    second = load_test_data(
+        db_path=db_file, num_orders=200, num_customers=40, num_products=20, seed=42
+    )
 
     assert first["mode"] == "mock_sqlite"
     assert first["row_counts"] == second["row_counts"]
@@ -194,7 +198,9 @@ def test_load_test_data_populates_all_layers_idempotently(tmp_path: Path) -> Non
     # Verify point-in-time join & Gold mart referential consistency in the SQLite file
     conn = sqlite3.connect(db_file)
     try:
-        current_count = conn.execute("SELECT COUNT(*) FROM dwh__vw_dim_customer_current").fetchone()[0]
+        current_count = conn.execute(
+            "SELECT COUNT(*) FROM dwh__vw_dim_customer_current"
+        ).fetchone()[0]
         enriched_count = conn.execute("SELECT COUNT(*) FROM mart__vw_orders_enriched").fetchone()[0]
         assert current_count == 40
         assert enriched_count == 196
@@ -221,8 +227,20 @@ def test_scd1_dim_product_overwrites_in_place_and_is_idempotent(tmp_path: Path) 
         ).fetchone()[0]
 
         batch = [
-            {"product_id": 1, "sku": "SKU-0001-UPDATED", "category": "electronics", "unit_price": 321.50, "updated_at": "2026-02-02T00:00:00"},
-            {"product_id": 999, "sku": "SKU-0999", "category": "books", "unit_price": 45.00, "updated_at": "2026-02-02T00:00:00"},
+            {
+                "product_id": 1,
+                "sku": "SKU-0001-UPDATED",
+                "category": "electronics",
+                "unit_price": 321.50,
+                "updated_at": "2026-02-02T00:00:00",
+            },
+            {
+                "product_id": 999,
+                "sku": "SKU-0999",
+                "category": "books",
+                "unit_price": 45.00,
+                "updated_at": "2026-02-02T00:00:00",
+            },
         ]
         m1 = apply_scd1_dim_product(conn, batch)
         assert (m1.inserted, m1.updated, m1.unchanged) == (1, 1, 0)
@@ -248,8 +266,26 @@ def test_scd2_dim_customer_versions_history_and_is_idempotent(tmp_path: Path) ->
     conn = sqlite3.connect(db_file)
     try:
         batch = [
-            {"customer_id": 1, "full_name": "Customer 001", "tier": "platinum", "city": "Berlin", "country": "DE", "tag_count": 3, "is_vip": 1, "updated_at": "2026-02-05T00:00:00"},
-            {"customer_id": 999, "full_name": "Customer 999", "tier": "silver", "city": "Warsaw", "country": "PL", "tag_count": 1, "is_vip": 0, "updated_at": "2026-02-05T00:00:00"},
+            {
+                "customer_id": 1,
+                "full_name": "Customer 001",
+                "tier": "platinum",
+                "city": "Berlin",
+                "country": "DE",
+                "tag_count": 3,
+                "is_vip": 1,
+                "updated_at": "2026-02-05T00:00:00",
+            },
+            {
+                "customer_id": 999,
+                "full_name": "Customer 999",
+                "tier": "silver",
+                "city": "Warsaw",
+                "country": "PL",
+                "tag_count": 1,
+                "is_vip": 0,
+                "updated_at": "2026-02-05T00:00:00",
+            },
         ]
         m1 = apply_scd2_dim_customer(conn, batch)
         assert (m1.inserted_new, m1.expired_and_versioned, m1.unchanged) == (1, 1, 0)
@@ -291,10 +327,14 @@ def test_analytical_queries_execution_plans_and_before_after_optimization(tmp_pa
         assert res.results_match is True
         assert res.row_count > 0
         assert res.before_plan and res.after_plan
-        assert res.uses_index_after is True, f"{res.query_name} did not use an index: {res.after_plan}"
+        assert res.uses_index_after is True, (
+            f"{res.query_name} did not use an index: {res.after_plan}"
+        )
 
     # Verify architectural comparison doc exists (Task 10)
-    comparison_doc = Path(__file__).resolve().parent.parent / "warehouse" / "ARCHITECTURE_COMPARISON.md"
+    comparison_doc = (
+        Path(__file__).resolve().parent.parent / "warehouse" / "ARCHITECTURE_COMPARISON.md"
+    )
     assert comparison_doc.is_file()
     content = comparison_doc.read_text(encoding="utf-8")
     assert "Azure Synapse" in content and "Microsoft Fabric" in content

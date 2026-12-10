@@ -15,11 +15,7 @@ from processing.spark_session import spark_conf_override
 
 def _parquet_file_stats(table_path: Path) -> dict[str, object]:
     """Count non-hidden Parquet data files in table_path and compute total/avg byte sizes."""
-    files = [
-        p
-        for p in table_path.rglob("*.parquet")
-        if "_delta_log" not in p.parts
-    ]
+    files = [p for p in table_path.rglob("*.parquet") if "_delta_log" not in p.parts]
     sizes = [p.stat().st_size for p in files]
     total_bytes = sum(sizes)
     avg_bytes = round(statistics.mean(sizes), 2) if sizes else 0.0
@@ -81,9 +77,13 @@ def run_small_files_experiment(
     after_vacuum_stats = _parquet_file_stats(table_path)
     after_vacuum_read_ms, after_vac_rows, after_vac_sum = _benchmark_scan(spark, table_path)
 
-    data_unchanged = (before_rows, before_sum) == (after_opt_rows, after_opt_sum) == (
-        after_vac_rows,
-        after_vac_sum,
+    data_unchanged = (
+        (before_rows, before_sum)
+        == (after_opt_rows, after_opt_sum)
+        == (
+            after_vac_rows,
+            after_vac_sum,
+        )
     )
 
     return {

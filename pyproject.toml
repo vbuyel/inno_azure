@@ -1,0 +1,37 @@
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "integration: tests requiring external services (Azurite, Docker, Azure)",
+    "data_quality: automated data quality validation tests",
+    "recovery: pipeline failure injection and recovery tests",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+exclude = [
+    ".git",
+    ".venv",
+    ".spark_ivy",
+    ".spark_runtime",
+    ".spark_warehouse",
+    ".mock_adf_runtime",
+    "__pycache__",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = [
+    "E501",  # handled by formatter; long SQL/docstrings allowed
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["ingestion", "monitoring", "orchestration", "processing", "warehouse"]
+force-sort-within-sections = true
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"

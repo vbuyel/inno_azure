@@ -5,8 +5,9 @@ resource "azurerm_key_vault" "this" {
   tenant_id                  = var.tenant_id
   sku_name                   = var.sku_name
   rbac_authorization_enabled = var.rbac_authorization_enabled
-  soft_delete_retention_days = 7
-  purge_protection_enabled   = false
+  soft_delete_retention_days = var.soft_delete_retention_days
+  purge_protection_enabled   = var.purge_protection_enabled
+  tags                       = var.tags
 }
 
 resource "azurerm_role_assignment" "kv_roles" {
@@ -18,10 +19,10 @@ resource "azurerm_role_assignment" "kv_roles" {
 }
 
 resource "azurerm_key_vault_secret" "this" {
-  for_each = var.secrets
+  for_each = nonsensitive(toset(keys(var.secrets)))
 
   name         = each.key
-  value        = each.value
+  value        = var.secrets[each.key]
   key_vault_id = azurerm_key_vault.this.id
 
   depends_on = [azurerm_role_assignment.kv_roles]

@@ -44,10 +44,7 @@ def _write_bronze_delta_idempotent(
     writer.save(path_str)
     total_rows = spark.read.format("delta").load(path_str).count()
     batch_rows = (
-        spark.read.format("delta")
-        .load(path_str)
-        .filter(F.col("_batch_id") == batch_id)
-        .count()
+        spark.read.format("delta").load(path_str).filter(F.col("_batch_id") == batch_id).count()
     )
     return {
         "table_path": path_str,

@@ -138,7 +138,9 @@ def test_incremental_load_watermark_and_rerun_azurite(
     delta_loaded = {r.table_name: r.rows_loaded for r in run3.table_results}
     assert delta_loaded == {"orders": 2, "customers": 1, "products": 1}
 
-    delta_orders_df = read_parquet_blob(azurite_client, "bronze", "orders/orders_test_run_3.parquet")
+    delta_orders_df = read_parquet_blob(
+        azurite_client, "bronze", "orders/orders_test_run_3.parquet"
+    )
     assert set(delta_orders_df["order_id"].tolist()) == {2, 4}
 
     watermarks = {w["table_name"]: w["last_watermark"] for w in store.get_all_watermarks()}
@@ -149,9 +151,15 @@ def test_incremental_load_watermark_and_rerun_azurite(
     logs = store.get_pipeline_logs()
     assert len(logs) == 9
     assert [entry["status"] for entry in logs] == [
-        "SUCCESS", "SUCCESS", "SUCCESS",
-        "SKIPPED", "SKIPPED", "SKIPPED",
-        "SUCCESS", "SUCCESS", "SUCCESS",
+        "SUCCESS",
+        "SUCCESS",
+        "SUCCESS",
+        "SKIPPED",
+        "SKIPPED",
+        "SKIPPED",
+        "SUCCESS",
+        "SUCCESS",
+        "SUCCESS",
     ]
 
 
@@ -198,7 +206,9 @@ def test_error_handling_logs_failure_and_recovers_on_rerun(tmp_path: Path) -> No
 
     local_uploader = build_local_parquet_uploader(tmp_path / "sink")
 
-    def failing_customers_uploader(container: str, blob: str, df: pd.DataFrame) -> dict[str, object]:
+    def failing_customers_uploader(
+        container: str, blob: str, df: pd.DataFrame
+    ) -> dict[str, object]:
         if blob.startswith("customers/"):
             raise RuntimeError("Simulated 503 Service Unavailable")
         return local_uploader(container, blob, df)
@@ -218,7 +228,9 @@ def test_error_handling_logs_failure_and_recovers_on_rerun(tmp_path: Path) -> No
     assert store.get_watermark("customers") == DEFAULT_EPOCH_WATERMARK
 
     failed_logs = [
-        log for log in store.get_pipeline_logs(run_id="fail_run") if log["table_name"] == "customers"
+        log
+        for log in store.get_pipeline_logs(run_id="fail_run")
+        if log["table_name"] == "customers"
     ]
     assert len(failed_logs) == 1
     assert failed_logs[0]["status"] == "FAILED"

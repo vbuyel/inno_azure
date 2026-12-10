@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import csv
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 import json
 from pathlib import Path
 import random
@@ -89,7 +89,7 @@ def generate_multiformat_datasets(
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     rng = random.Random(seed)
-    base_ts = datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    base_ts = datetime(2026, 1, 1, 0, 0, 0, tzinfo=UTC)
 
     # Reserve last 10% of customers without orders so left_anti join finds non-empty results.
     active_customer_cutoff = max(1, int(num_customers * 0.9))
@@ -119,7 +119,9 @@ def generate_multiformat_datasets(
             customer_id = rng.randint(1, active_customer_cutoff)
             product_id = rng.randint(1, num_products)
             amount = round(rng.uniform(12.0, 650.0), 2)
-            discount_pct: str | float = "" if idx % 5 == 0 else round(rng.choice((0.0, 0.05, 0.1, 0.15)), 2)
+            discount_pct: str | float = (
+                "" if idx % 5 == 0 else round(rng.choice((0.0, 0.05, 0.1, 0.15)), 2)
+            )
             status = rng.choice(STATUSES)
             region = rng.choice(REGIONS)
             currency = "usd" if idx % 7 == 0 else "USD"
@@ -179,7 +181,9 @@ def generate_multiformat_datasets(
                 "sku": f"SKU-{pid:04d}",
                 "category": CATEGORIES[(pid - 1) % len(CATEGORIES)],
                 "unit_price": round(rng.uniform(10.0, 400.0), 2),
-                "updated_at": (base_ts + timedelta(minutes=pid * 10)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "updated_at": (base_ts + timedelta(minutes=pid * 10)).strftime(
+                    "%Y-%m-%dT%H:%M:%SZ"
+                ),
             }
         )
     arrow_schema = pa.schema(

@@ -3,11 +3,12 @@ resource "azurerm_storage_account" "this" {
   resource_group_name       = var.resource_group_name
   location                  = var.location
   account_tier              = "Standard"
-  account_replication_type  = "LRS"
+  account_replication_type  = var.account_replication_type
   account_kind              = "StorageV2"
   is_hns_enabled            = var.is_hns_enabled
   min_tls_version           = "TLS1_2"
   shared_access_key_enabled = var.shared_access_key_enabled
+  tags                      = var.tags
 }
 
 resource "azurerm_storage_data_lake_gen2_filesystem" "this" {

@@ -1,12 +1,21 @@
 variable "name" {
-  type = string
+  description = "User-Assigned Managed Identity name"
+  type        = string
 }
 
 variable "resource_group_name" {
-  type = string
+  description = "Resource Group name"
+  type        = string
 }
 
 variable "location" {
-  type    = string
-  default = "westeurope"
+  description = "Azure region"
+  type        = string
+  default     = "westeurope"
+}
+
+variable "tags" {
+  description = "Resource tags"
+  type        = map(string)
+  default     = {}
 }

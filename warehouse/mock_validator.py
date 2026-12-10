@@ -160,17 +160,28 @@ def validate_synapse_ddl() -> DdlAuditReport:
 
     # Star Schema & SCD Type 2 structural checks
     if "dwh.dim_customer" in report.tables:
-        required_scd2 = {"customer_sk", "customer_id", "effective_from", "effective_to", "is_current", "row_hash"}
+        required_scd2 = {
+            "customer_sk",
+            "customer_id",
+            "effective_from",
+            "effective_to",
+            "is_current",
+            "row_hash",
+        }
         missing_scd2 = required_scd2 - set(report.tables["dwh.dim_customer"].columns)
         if missing_scd2:
-            report.errors.append(f"dwh.dim_customer: missing SCD Type 2 columns {sorted(missing_scd2)}.")
+            report.errors.append(
+                f"dwh.dim_customer: missing SCD Type 2 columns {sorted(missing_scd2)}."
+            )
 
     if "dwh.fact_orders" in report.tables:
         fact = report.tables["dwh.fact_orders"]
         if not (fact.distribution and fact.distribution.startswith("HASH")):
             report.errors.append("dwh.fact_orders: fact table must use HASH distribution.")
         if not fact.partitioned:
-            report.errors.append("dwh.fact_orders: fact table should define PARTITION on order_date_key.")
+            report.errors.append(
+                "dwh.fact_orders: fact table should define PARTITION on order_date_key."
+            )
 
     return report
 
@@ -205,7 +216,9 @@ def _transpile_column_body_to_sqlite(body: str) -> str:
         line = re.sub(r"\bDATETIME2\s*\(\d+\)", "TEXT", line, flags=re.IGNORECASE)
         line = re.sub(r"\bDATE\b", "TEXT", line, flags=re.IGNORECASE)
         line = re.sub(r"\bDECIMAL\s*\(\d+\s*,\s*\d+\)", "REAL", line, flags=re.IGNORECASE)
-        line = re.sub(r"\b(BIGINT|SMALLINT|TINYINT|BIT|INT)\b", "INTEGER", line, flags=re.IGNORECASE)
+        line = re.sub(
+            r"\b(BIGINT|SMALLINT|TINYINT|BIT|INT)\b", "INTEGER", line, flags=re.IGNORECASE
+        )
         lines.append(line)
 
     return ",\n    ".join(lines)
@@ -226,7 +239,9 @@ def transpile_index_statements() -> list[str]:
             idx_name = idx_match.group(1)
             table_name = qualify_for_sqlite(idx_match.group(2))
             cols = " ".join(idx_match.group(3).split())
-            index_statements.append(f"CREATE INDEX IF NOT EXISTS {idx_name} ON {table_name} ({cols});")
+            index_statements.append(
+                f"CREATE INDEX IF NOT EXISTS {idx_name} ON {table_name} ({cols});"
+            )
     return index_statements
 
 
@@ -340,7 +355,9 @@ def main() -> None:
     print(f"  Schemas    : {', '.join(result['schemas'])}")
     print(f"  Tables ({len(result['tables_created'])}) : {', '.join(result['tables_created'])}")
     print(f"  Views  ({len(result['views_created'])}) : {', '.join(result['views_created'])}")
-    print(f"  Stats  ({len(result['statistics_defined'])}) : {len(result['statistics_defined'])} defined")
+    print(
+        f"  Stats  ({len(result['statistics_defined'])}) : {len(result['statistics_defined'])} defined"
+    )
     print(f"  SCD2 check : {result['current_customers']}")
     print(f"  Star join  : {result['enriched_orders']}")
 

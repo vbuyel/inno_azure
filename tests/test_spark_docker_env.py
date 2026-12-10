@@ -45,7 +45,9 @@ def test_compose_declares_master_worker_and_history_server() -> None:
         "spark-warehouse:/opt/spark/warehouse",
         "healthcheck:",
     ):
-        assert required_token in content, f"Missing expected entry in docker-compose.spark.yml: {required_token}"
+        assert required_token in content, (
+            f"Missing expected entry in docker-compose.spark.yml: {required_token}"
+        )
 
 
 def test_spark_defaults_enables_delta_and_history_logging() -> None:
@@ -95,7 +97,9 @@ def test_cluster_script_bash_syntax_and_help() -> None:
         assert cmd in help_run.stdout
 
 
-def test_has_preinstalled_delta_jars_detection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_has_preinstalled_delta_jars_detection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """_has_preinstalled_delta_jars detects delta-spark JARs under SPARK_HOME/jars."""
     jars_dir = tmp_path / "jars"
     jars_dir.mkdir(parents=True)
